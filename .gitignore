@@ -10,6 +10,7 @@ build/
 gate-*.png
 .masalapos/
 data/
+bar-data/
 .e2e-scratch/
 
 .env

@@ -34,7 +34,8 @@ export function loadBillCredit(db: Database, billId: string): BillCredit {
     WHERE l.bill_id = ? AND l.parent_order_item_id IS NULL ORDER BY l.order_item_id`).all(billId) as Array<MoneyRow & {
       order_item_id: string; qty: number; name: string; category_id: string | null; category_name: string; gst_rate: number; packaging_paise: number;
     }>).map((r): BillLine => ({ orderItemId: r.order_item_id, qty: r.qty, name: r.name, categoryId: r.category_id,
-      categoryName: r.category_name, gstRate: r.gst_rate, packagingPaise: r.packaging_paise, ...money(r) }));
+      categoryName: r.category_name, gstRate: r.gst_rate, packagingPaise: r.packaging_paise, ...money(r),
+      ...(r.category_id === "bar-drinks" ? { localTaxPaise: r.total_paise - r.taxable_paise } : {}) }));
 
   const credited: Record<string, Credited> = {};
   const creditedRows = db.prepare(`SELECT cl.order_item_id, SUM(cl.qty) AS qty, SUM(cl.taxable_paise) AS taxable_paise, SUM(cl.cgst_paise) AS cgst_paise,

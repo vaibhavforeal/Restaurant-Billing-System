@@ -5,7 +5,7 @@ import type { ChargeKind } from "./billing.js";
 export type PayMode = "cash" | "upi" | "card";
 const PAY_MODES: readonly PayMode[] = ["cash", "upi", "card"];
 
-export type Money = { taxablePaise: number; cgstPaise: number; sgstPaise: number; roundingPaise: number; totalPaise: number };
+export type Money = { localTaxPaise?: number; taxablePaise: number; cgstPaise: number; sgstPaise: number; roundingPaise: number; totalPaise: number };
 /** A stored bill line (the whole line as billed, with any discount already allocated); `packagingPaise` is its per-item packaging. */
 export interface BillLine extends Money { orderItemId: string; qty: number; name: string; categoryId: string | null; categoryName: string; gstRate: number; packagingPaise: number }
 /** What earlier credit notes already took off one order item. */
@@ -41,6 +41,7 @@ function sumMoney(parts: readonly Money[]): Money {
   const out: Money = { taxablePaise: 0, cgstPaise: 0, sgstPaise: 0, roundingPaise: 0, totalPaise: 0 };
   for (const p of parts) {
     for (const f of FIELDS) out[f] += p[f];
+    if (p.localTaxPaise !== undefined) out.localTaxPaise = (out.localTaxPaise ?? 0) + p.localTaxPaise;
     out.totalPaise += p.totalPaise;
   }
   return out;
@@ -51,6 +52,11 @@ function creditOne(line: BillLine, already: Credited | undefined, q: number): Bi
   const credit: Record<Field, number> = { taxablePaise: 0, cgstPaise: 0, sgstPaise: 0, roundingPaise: 0 };
   for (const f of FIELDS) credit[f] = lastUnits ? line[f] - (already?.[f] ?? 0) : proportion(line[f], q, line.qty);
   const totalPaise = credit.taxablePaise + credit.cgstPaise + credit.sgstPaise + credit.roundingPaise;
+  if (line.localTaxPaise !== undefined) {
+    const previousQty = already?.qty ?? 0;
+    const localTaxPaise = proportion(line.localTaxPaise, previousQty + q, line.qty) - proportion(line.localTaxPaise, previousQty, line.qty);
+    return { ...line, qty: q, ...credit, localTaxPaise, totalPaise: totalPaise + localTaxPaise };
+  }
   return { ...line, qty: q, ...credit, totalPaise };
 }
 
@@ -114,7 +120,7 @@ export function packagingCredit(
 
 function draftOf(lines: BillLine[], charges: BillChargeCredit[]): CreditDraft {
   if (lines.length === 0 && charges.length === 0) throw new Error("Nothing left to refund on this bill");
-  return { lines, charges, taxes: groupTaxes([...lines, ...charges]), totals: sumMoney([...lines, ...charges]) };
+  return { lines, charges, taxes: groupTaxes([...lines.filter(line => line.localTaxPaise === undefined), ...charges]), totals: sumMoney([...lines, ...charges]) };
 }
 
 /**

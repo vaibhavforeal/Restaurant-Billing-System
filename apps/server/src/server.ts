@@ -30,6 +30,7 @@ import { registerOrders } from "./orders.js";
 import { registerKots } from "./kots.js";
 import { registerTableTransfer } from "./table-transfer.js";
 import { registerPrinters } from "./printers.js";
+import { registerBar, registerBarReceiver } from "./bar.js";
 import { registerBilling } from "./billing.js";
 import { registerOffers } from "./offers.js";
 import { registerCreditNotes } from "./credit-notes.js";
@@ -61,6 +62,9 @@ import { registerIntegrations } from "./integrations.js";
 import { registerZomato, type ZomatoProvider } from "./zomato.js";
 
 export interface ServerOptions {
+  barMode?: boolean;
+  restaurantUrl?: string | undefined;
+  barPairingKey?: string | undefined;
   demo?: boolean;
 
   db: Database;
@@ -116,6 +120,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     if (err instanceof ZodError) {
       return reply.status(400).send({ error: "validation", issues: err.issues });
     }
+    if (err instanceof Error && err.message === "Settle the linked bar tab on this order") return reply.status(409).send({error: err.message});
     const status = typeof err === "object" && err !== null && "statusCode" in err && typeof err.statusCode === "number" ? err.statusCode : 500;
     const message = typeof err === "object" && err !== null && "message" in err && typeof err.message === "string" ? err.message : "Internal server error";
 
@@ -168,6 +173,8 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   registerTableTransfer(app);
   registerPrinters(app, opts.discoverPrinters ?? discoverWindowsPrinters);
   registerBilling(app);
+  if (opts.barMode) registerBar(app, opts);
+  else if (opts.barPairingKey) registerBarReceiver(app, opts.barPairingKey);
   registerOffers(app);
   registerCreditNotes(app);
   registerZomatoDesk(app);

@@ -1,3 +1,4 @@
+import { bar } from "./bar.js";
 import type { Migration } from "../migrate.js";
 import { baseline } from "./baseline.js";
 import { dashboardLayouts } from "./dashboard-layouts.js";
@@ -24,4 +25,4 @@ import { cashCustody } from './cash-custody.js';
 import { serviceSettings } from "./service-settings.js";
 
 /** Every schema change, in order. The baseline holds versions 1 to 43; new migrations number from 54. */
-export const MIGRATIONS: Migration[] = [baseline, dashboardLayouts, holdOrders, popularItems, orderedTogether, popularByTime, restaurantProfile, passwordLogin, customerUsual, activityAlerts, gstReturns, orderSummary, itemTransfers, billSettings, invoiceNumbering, gstExclusive, billCharges, billChargeRounding, perItemPackaging, itemAddons, offers, serviceSettings, cashCustody];
+export const MIGRATIONS: Migration[] = [baseline, dashboardLayouts, holdOrders, popularItems, orderedTogether, popularByTime, restaurantProfile, passwordLogin, customerUsual, activityAlerts, gstReturns, orderSummary, itemTransfers, billSettings, invoiceNumbering, gstExclusive, billCharges, billChargeRounding, perItemPackaging, itemAddons, offers, serviceSettings, cashCustody, bar];
