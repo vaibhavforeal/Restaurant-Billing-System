@@ -7,6 +7,7 @@ export { orderItemPackaging } from "./packaging.js";
 export * from "./combos.js";
 export * from "./addons.js";
 export * from "./offers.js";
+export * from "./devices.js";
 export { OPERATIONAL_REPORTS, type OperationalReportKind, type OperationalReport, type ReportTable, type ReportColumn, type ReportCell } from "./operational-reports.js";
 export * from "./custom-reports.js";
 export { ReservationCreate, ReservationUpdate, ReservationVersion, ReservationStatus, type Reservation, type ReservationInput, type ReservationList } from "./reservations.js";
@@ -15,8 +16,8 @@ export { csvField, parseCsv, toCsv, unescapeCsvField, type CsvCell } from "./csv
 export { GuestSubmission, type GuestMenu, type GuestReceipt, type GuestRequest, type GuestRequestItem, type GuestAddonGroup, type QrTable, type GuestPreparation, type PreparationState } from "./guest-ordering.js";
 export { ServiceSubmission, type ServiceReceipt, type ServiceRequest } from "./guest-services.js";
 export { RecipeUpdate, type RecipeUpdateInput } from "./stock-schemas.js";
-export { PLANS, LicenseClaims, featuresFromModules, type Plan, type Feature, type LicenseStatus, type LicensedDevice, type LicensePreview, type LicenseEvent, type LicenseHistory, type ActivationRequest } from "./licensing.js";
-export { MODULES, MODULE_IDS, ModuleMapSchema, ModuleOverridesSchema, ModuleToggle, isAlwaysOnModule, isModuleId, moduleDef, planModules, resolveModules, resolveModuleStates, allModules, type ModuleId, type ModuleGroup, type ModuleDef, type ModuleMap, type ModuleOverrides, type ModuleInfo } from "./modules.js";
+export { PLANS, LicenseClaims, featuresFromModules, type Plan, type Feature, type LicenseStatus, type LicensePreview, type LicenseEvent, type LicenseHistory, type ActivationRequest } from "./licensing.js";
+export { MODULES, MODULE_IDS, ModuleMapSchema, ModuleOverridesSchema, ModuleToggle, isModuleId, moduleDef, isAlwaysOnModule, planModules, resolveModules, resolveModuleStates, allModules, type ModuleId, type ModuleGroup, type ModuleDef, type ModuleMap, type ModuleOverrides, type ModuleInfo } from "./modules.js";
 export { STOCK_UNITS, STOCK_LIMIT, stockMilli, StockQuantity, StockCreate, StockUpdate, StockAdjust, StockLinkUpdate, UnitCostSet, type StockUnit, type StockItem, type StockWarning, type StockLink, type StockMove } from "./stock-schemas.js";
 export { stockJson, appendStockMove, consumeStock, reverseStock, returnPartialStock, orderStockWarnings, type StockRow } from "./stock.js";
 export { blendUnitCost, moveCostPaise, preGstPaise, dishCost, buildProfitReport, type ProfitLine, type StockCost, type DishPrice, type DishCost, type DishCostStatus, type StockCostChange } from "./costing.js";

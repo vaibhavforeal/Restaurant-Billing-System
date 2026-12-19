@@ -36,12 +36,14 @@ import { listenForAndroidBack } from "./android-back";
 import { StartupScreen } from "./StartupScreen";
 import { KitchenApp } from "./KitchenApp";
 import { DemoBanner } from "./DemoBanner";
+import { DeviceGate } from "./DeviceGate";
 import { RemoteConsent } from "./support";
 import "./compact-workspace.css";
 import { CurrentUserProvider, userCan } from "./permissions";
 import { connectWs } from "./ws";
 import { isUnreachable, readSignedIn, saveSignedIn } from "./offline-cache";
 import { BusinessDaySync } from "./order-settings";
+import { DeviceSettingsSync } from "./device-settings";
 
 type State =
   | { kind: "loading" }
@@ -63,8 +65,9 @@ export function App() {
   }
   const feedback = /^\/feedback\/([A-Za-z0-9_-]{32})\/?$/.exec(window.location.pathname);
   if (feedback) return <FeedbackPage token={feedback[1]!} />;
-  if (/^\/kitchen\/?$/.test(window.location.pathname)) return <KitchenApp />;
-  return <StaffApp />;
+  // Staff screens are for the restaurant's own devices; guests above need no device.
+  if (/^\/kitchen\/?$/.test(window.location.pathname)) return <DeviceGate><KitchenApp /></DeviceGate>;
+  return <DeviceGate><StaffApp /></DeviceGate>;
 }
 
 /** Admins and cashiers reach the kitchen board only while the Kitchen Display is on. Kitchen staff cannot read the Marketplace, so their board explains a turned-off KDS itself. */
@@ -191,6 +194,7 @@ function StaffApp() {
           {/* Sibling keys must differ; each still starts afresh when another staff member signs in. */}
           <ConnectionStatus key={`connection-${user.id}`} userId={user.id} captain={captain} onOpenOrder={(orderId) => { if (canLeave()) onOpenOrder(orderId); }} />
           <BusinessDaySync key={`day-${user.id}`} />
+          <DeviceSettingsSync key={`device-${user.id}`} />
           <QrNotifications key={`qr-${user.id}`} enabled={user.role !== "kitchen"} onReview={() => go({ name: "tables", qrInbox: Date.now() })}>
           <main className="workspace" id="main-content">
           {page.name === "home" && <Home user={user} onNavigate={go} />}
@@ -206,9 +210,10 @@ function StaffApp() {
               <button aria-pressed={!page.section} onClick={() => go({ name: "users" })}>Staff accounts</button>
               {userCan(user, "settings.manage") && <button aria-pressed={page.section === "alerts"} onClick={() => go({ name: "users", section: "alerts" })}>Staff Alerts</button>}
             </div>
-            {page.section === "alerts" && userCan(user, "settings.manage") ? <ActivityAlertSettings /> : <Users />}
+            {page.section === "alerts" && userCan(user, "settings.manage") ? <ActivityAlertSettings /> : <Users onOpenDiscounts={userCan(user, "settings.manage") ? () => go({ name: "settings", section: "discounts" }) : undefined} />}
           </section>}
-          {page.name === "settings" && userCan(user, "settings.manage") && <Settings key={page.section ?? ""} section={page.section} />}
+          {page.name === "settings" && (userCan(user, "settings.manage") || userCan(user, "printers.read")) && <Settings key={page.section ?? ""} section={page.section} />}
+
           {page.name === "bills" && <Bills onOpenOrder={onOpenOrder} />}
           {page.name === "reports" && <SalesReports initialTab={page.tab} initialPeriod={page.period} canSeeCosts={userCan(user, "costs.read")} canSeeStaff={userCan(user, "users.manage")} canSeeZomato={userCan(user, "zomato.read")} canSettle={userCan(user, "bills.settle")} onOpenOrder={onOpenOrder} />}
           {page.name === "inventory" && <ModuleRoute id="inventory" user={user} onNavigate={go}><Inventory user={user} /></ModuleRoute>}

@@ -16,8 +16,9 @@ import { SegmentedControl } from "../PosControls";
 import { useIntegrations } from "../integrations";
 import { UpiQrPreview } from "./UpiQrPreview";
 import { BillItemLines, CreditNoteDialog, CreditNoteList } from "./CreditNoteDialog";
-import { readPreference, savePreference, useShortcutLabels } from "../pos-shortcuts";
-import { allowedPayment, preferredPayment, RECEIPT_PRINTER_KEY, rememberPayment } from "../device-preferences";
+import { useShortcutLabels } from "../pos-shortcuts";
+import { allowedPayment, preferredPayment, rememberPayment } from "../device-preferences";
+import { printerField, shownPrinter, useDeviceSettings } from "../device-settings";
 import { useOrderSettings } from "../order-settings";
 import { billPaymentLabel, billTaxRates, gstNote, type BillGst, useZomatoStatus, ZOMATO_PILL, zomatoCardAction } from "../zomato-desk";
 import "../billing-panel.css";
@@ -89,7 +90,17 @@ export function BillingPanel({ order, hasDraft, onChanged, onPrepare, heldCount 
   const [redeemCap, setRedeemCap] = useState<number | null>(null);
   useEffect(() => setRedeemCap(null), [order.customer?.id]);
   const [printers, setPrinters] = useState<Array<{ id: string; name: string }>>([]);
-  const [printerId, setPrinterId] = useState(() => readPreference(RECEIPT_PRINTER_KEY));
+  // Null until the list has loaded, so a counter that is offline does not take its printer for a switched-off one.
+  const [activePrinters, setActivePrinters] = useState<Array<{ id: string; name: string }> | null>(null);
+  // This device's bill printer and starting payment method come from the main PC. The cashier may pick another printer
+  // for the bill in hand; the next order starts on the device's printer again.
+  const device = useDeviceSettings();
+  const devicePrinterId = device.settings.billPrinterId;
+  const [printerChoice, setPrinterChoice] = useState<string | undefined>(undefined);
+  useEffect(() => setPrinterChoice(undefined), [order.id]);
+  const printerId = shownPrinter(printerChoice, devicePrinterId, activePrinters);
+  const paymentStart = useRef(device.settings.paymentStart);
+  paymentStart.current = device.settings.paymentStart;
   const [payments, setPayments] = useState<PaymentDraft[]>([]);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -109,8 +120,13 @@ export function BillingPanel({ order, hasDraft, onChanged, onPrepare, heldCount 
   const taken = useRef(takenModes);
   taken.current = takenModes;
   const modeOptions = paymentModes.filter((option) => takenModes.includes(option.value));
-  const startMode = () => allowedPayment(preferredPayment(), taken.current);
+  const startMode = () => allowedPayment(preferredPayment(paymentStart.current), taken.current);
   const [quickMode, setQuickMode] = useState<PaymentDraft["mode"]>(startMode);
+  // The device's starting method can reach this panel after it opened, or change while it is open. It applies until the
+  // cashier picks a method for this order.
+  const modeChosen = useRef(false);
+  useEffect(() => { modeChosen.current = false; }, [order.id]);
+  useEffect(() => { if (!modeChosen.current) setQuickMode(startMode()); }, [device.settings.paymentStart]);
   // A method switched off in Settings while this bill is open moves to one the counter still takes.
   useEffect(() => {
     setQuickMode((mode) => allowedPayment(mode, takenModes));
@@ -161,7 +177,7 @@ export function BillingPanel({ order, hasDraft, onChanged, onPrepare, heldCount 
       if (!active) return;
       if (revision === billRevision.current) acceptBill(b.bill);
       setPrinters(p.printers);
-      setPrinterId((id) => p.printers.some((printer) => printer.id === id) ? id : "");
+      setActivePrinters(p.printers);
     }).catch((e: unknown) => {
       // Offline (or an order the hub has not received yet) there is simply no bill to show.
       if (!active || isUnreachable(e) || (e instanceof ApiError && e.status === 404)) return;
@@ -241,7 +257,7 @@ export function BillingPanel({ order, hasDraft, onChanged, onPrepare, heldCount 
     if (value.charges?.some((c) => c.kind === "service")) setServiceDue(true);
     setRedeemCap(value.maxRedeemPoints ?? null);
     setMessage(""); setCashReceived("");
-    createRequest.current = { clientRef: uuid(), previewKey: value.previewKey, discountPaise, discountNote: reason.trim(), printerId: printerId || null, redeemPoints, buyer, serviceCharge, removedOfferIds: [], ...(pin ? { approverPin: pin } : {}) };
+    createRequest.current = { clientRef: uuid(), previewKey: value.previewKey, discountPaise, discountNote: reason.trim(), ...printerField(printerId, devicePrinterId), redeemPoints, buyer, serviceCharge, removedOfferIds: [], ...(pin ? { approverPin: pin } : {}) };
   }
   async function issue() {
     if (!createRequest.current || hasDraft) throw new Error("Review the bill preview first");
@@ -266,17 +282,19 @@ export function BillingPanel({ order, hasDraft, onChanged, onPrepare, heldCount 
     if (settlement.current?.fingerprint !== fingerprint) settlement.current = { clientRef: uuid(), fingerprint };
     const handle = enqueueRequest<{ bill: Bill; job: PrintJobInfo | null; printError: string | null }>({
       path: `/api/orders/${order.id}/checkout`, lane: order.id, label: "Checkout payment",
-      body: { ...request, printerId: printerId || null, settlement: { clientRef: settlement.current.clientRef, payments: rows, shiftId } },
+      body: { ...request, settlement: { clientRef: settlement.current.clientRef, payments: rows, shiftId } },
     });
     checkoutQueueIds.current = [handle.id];
     const paying = await outcomeOrSaved(handle);
     setPreview(null);
+    setPayments(rows.map((row) => ({ id: uuid(), mode: row.mode, amount: paiseToRupees(row.amountPaise), refNote: row.refNote })));
     if (paying.saved) { setMessage("Payment pending sync."); return; }
     acceptBill(paying.value.bill);
     setJob(paying.value.job);
     setMessage(`Payment recorded.${quickMode === "cash" && received !== null && received > paying.value.bill.totalPaise ? ` Change: ${money(received - paying.value.bill.totalPaise)}.` : ""}`);
     if (paying.value.printError) setError(paying.value.printError);
-    await onChanged();
+    try { await onChanged(); }
+    catch { setError("Payment is recorded. Reopen the order if its status has not refreshed."); }
   }
   const savedPayment = bill?.status === "unpaid" ? queuedRequests().find(entry =>
     entry.lane === order.id && entry.path.endsWith("/settle")) : undefined;
@@ -336,7 +354,7 @@ export function BillingPanel({ order, hasDraft, onChanged, onPrepare, heldCount 
     setFrameReady(false); setHtml(await response.text());
   }
   function changePrinter(value: string) {
-    setPrinterId(value); savePreference(RECEIPT_PRINTER_KEY, value);
+    setPrinterChoice(value);
     setPreview(null); createRequest.current = null;
   }
   const entered = payments.reduce((sum, p) => sum + (rupeesToPaise(p.amount) ?? 0), 0);
@@ -441,7 +459,7 @@ export function BillingPanel({ order, hasDraft, onChanged, onPrepare, heldCount 
             <BillItemLines items={order.items} refundedQty={{}} showRefunded={false} />
             {quick ? <fieldset disabled={blocked} className="quick-payment"><legend>Payment received</legend>
               <div className="billing-payment-fields">
-                <div className="billing-wide-field"><span className="pos-field-label">Payment method</span><SegmentedControl label="Payment method" value={quickMode} options={modeOptions} onChange={(mode) => { setQuickMode(mode); rememberPayment(mode); }} /></div>
+                <div className="billing-wide-field"><span className="pos-field-label">Payment method</span><SegmentedControl label="Payment method" value={quickMode} options={modeOptions} onChange={(mode) => { modeChosen.current = true; setQuickMode(mode); rememberPayment(mode); }} /></div>
                 {quickMode === "cash" && <label>Cash received (₹)<input type="number" min={paiseToRupees(preview.totalPaise)} step="0.01" placeholder={paiseToRupees(preview.totalPaise)} value={cashReceived} onChange={(event) => setCashReceived(event.target.value)} /></label>}
               </div>
               {quickMode === "cash" && <div className="cash-chips" aria-label="Cash quick amounts">{[preview.totalPaise, ...[50000, 100000, 200000].filter((amount) => amount > preview.totalPaise)].map((amount, index) => <button key={amount} onClick={() => setCashReceived(paiseToRupees(amount))}>{index === 0 ? "Exact" : money(amount)}</button>)}</div>}
@@ -489,7 +507,7 @@ export function BillingPanel({ order, hasDraft, onChanged, onPrepare, heldCount 
               {canGoToTables && <button className="primary" disabled={blocked} onClick={goToTables}>Go to tables</button>}
               <button disabled={busy} onClick={() => void run(viewReceipt)}>View receipt</button>
               {printerId && !zomatoBill && <button disabled={busy} onClick={() => void run(async () => {
-                const result = await apiFetch<{ job: PrintJobInfo }>(`/api/bills/${bill.id}/print`, { method: "POST", body: JSON.stringify({ printerId }) });
+                const result = await apiFetch<{ job: PrintJobInfo }>(`/api/bills/${bill.id}/print`, { method: "POST", body: JSON.stringify(printerField(printerId, devicePrinterId)) });
                 setJob(result.job); setMessage("Receipt queued for printing.");
               })}>Print receipt</button>}
               {html && !zomatoBill && <button disabled={!frameReady} onClick={() => frame.current?.contentWindow?.print()}>Print / save PDF</button>}
@@ -497,7 +515,7 @@ export function BillingPanel({ order, hasDraft, onChanged, onPrepare, heldCount 
               {canVoid && <button className="billing-void" disabled={blocked} onClick={() => setCreditKind("void")}>Void bill</button>}
             </div>
             {onlyVoidLeft && <p className="billing-refund-hint muted">All items are refunded. The packaging was kept; void the bill to return it.</p>}
-            <CreditNoteList notes={bill.creditNotes} printers={printers} printerId={printerId} />
+            <CreditNoteList notes={bill.creditNotes} printers={printers} printerId={printerId} devicePrinterId={devicePrinterId} />
             {job && <p className="billing-print-status" role="status">Receipt print: {job.status === "done" ? "submitted" : job.status}{job.error ? ` — ${job.error}. Check the paper before reprinting. An admin can retry the affected copy in Settings.` : ""}{job.copyCount > 1 ? ` · ${job.copyCount} copies requested; each copy is tracked in Settings.` : ""}</p>}
           </div>}
         </div>
@@ -505,7 +523,7 @@ export function BillingPanel({ order, hasDraft, onChanged, onPrepare, heldCount 
       </div>
     </dialog>, document.body)}
     {bill && <UpiQrPreview billId={bill.id} open={showQr && canShowQr} onClose={() => setShowQr(false)} />}
-    {bill && !zomatoBill && can("bills.refund") && <CreditNoteDialog kind={creditKind} bill={bill} items={order.items} role={role ?? "cashier"} printers={printers} printerId={printerId} onClose={() => setCreditKind(null)} onIssued={creditIssued} onStale={() => void reloadBill()} />}
+    {bill && !zomatoBill && can("bills.refund") && <CreditNoteDialog kind={creditKind} bill={bill} items={order.items} role={role ?? "cashier"} printers={printers} printerId={printerId} devicePrinterId={devicePrinterId} onClose={() => setCreditKind(null)} onIssued={creditIssued} onStale={() => void reloadBill()} />}
   </section>;
 }
 
