@@ -28,6 +28,18 @@ in Catalog. Tables choose AC or Non-AC; parcels use takeaway automatically.
 Blank service prices use the item's existing price. See
 [service pricing](docs/operations/service-pricing.md) for setup and CSV fields.
 
+**Item add-ons:** Put add-on items (extra cheese, a raita, a drink) into groups with a
+minimum and maximum pick and attach them to dishes. Staff and QR guests pick add-ons
+when adding a dish; each is its own bill line with its own price, GST rate, kitchen
+station and stock. See [item add-ons](docs/operations/item-addons.md) (developer notes:
+[docs/item-addons/README.md](docs/item-addons/README.md)).
+
+**Offers:** Set up buy-one-get-one, buy X get Y, item or category discounts and bill
+discounts above a minimum, with dates, days, times and order types. They apply on bills
+by themselves; the cashier can remove one for a single bill, and an Offers report shows
+what each gave. See [offers](docs/operations/offers.md) (developer notes:
+[docs/offers/README.md](docs/offers/README.md)).
+
 Commercial direction: **cloud plus offline**, with Basic (2 devices) and Pro
 (5 devices, recipe editing and QR ordering entitlements). The Windows setup file asks for
 the Customer ID and Order ID from MasalaPOS's setup card and activates the PC
@@ -81,6 +93,7 @@ Operations: [Quick takeaway billing](docs/operations/quick-takeaway.md),
 [Discount limits](docs/operations/discount-limits.md),
 [Changing sent items](docs/operations/kot-edits.md),
 [Combos](docs/operations/combos.md),
+[Per-item packaging](docs/operations/per-item-packaging.md),
 [Order types](docs/operations/order-types.md),
 [Cash drawer and day close](docs/operations/cash-drawer-and-day-close.md),
 [Customers and loyalty](docs/operations/customers-and-loyalty.md),
@@ -122,8 +135,8 @@ orders and kitchen confirmations require the POS connection. See
 [Captain setup, tablet trust and offline behavior](docs/operations/captain-app.md).
 
 **Captain for Android:** `apps/captain-android` is a native Android app around the
-same Captain screens. Tablets download it from the POS, pair by scanning a code in
-**Settings → Backups & connections**, and trust the restaurant certificate without a
+same Captain screens. Tablets download it from the POS, pair and join by scanning a code in
+**Settings → Devices → Add device**, and trust the restaurant certificate without a
 manual certificate install. It updates itself from the POS. Build it with
 `npm run build:captain-android` before packaging. See
 [Android Captain app](docs/operations/captain-app.md#android-captain-app).

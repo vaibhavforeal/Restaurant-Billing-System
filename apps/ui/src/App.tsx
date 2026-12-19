@@ -6,10 +6,12 @@ import { Home } from "./screens/Home";
 import { Kitchen } from "./screens/Kitchen";
 import { Login } from "./screens/Login";
 import { OrderScreen } from "./screens/OrderScreen";
+
 import { Settings } from "./screens/Settings";
 import { Setup, type SetupActivation } from "./screens/Setup";
 import { Tables } from "./screens/Tables";
 import { OrderBoard } from "./screens/OrderBoard";
+import { ActivityAlertSettings } from "./screens/ActivityAlertSettings";
 import { Users } from "./screens/Users";
 import { Bills } from "./screens/Bills";
 import { SalesReports } from "./screens/SalesReports";
@@ -34,11 +36,14 @@ import { listenForAndroidBack } from "./android-back";
 import { StartupScreen } from "./StartupScreen";
 import { KitchenApp } from "./KitchenApp";
 import { DemoBanner } from "./DemoBanner";
+import { DeviceGate } from "./DeviceGate";
 import { RemoteConsent } from "./support";
 import "./compact-workspace.css";
 import { CurrentUserProvider, userCan } from "./permissions";
 import { connectWs } from "./ws";
 import { isUnreachable, readSignedIn, saveSignedIn } from "./offline-cache";
+import { BusinessDaySync } from "./order-settings";
+import { DeviceSettingsSync } from "./device-settings";
 
 type State =
   | { kind: "loading" }
@@ -60,8 +65,9 @@ export function App() {
   }
   const feedback = /^\/feedback\/([A-Za-z0-9_-]{32})\/?$/.exec(window.location.pathname);
   if (feedback) return <FeedbackPage token={feedback[1]!} />;
-  if (/^\/kitchen\/?$/.test(window.location.pathname)) return <KitchenApp />;
-  return <StaffApp />;
+  // Staff screens are for the restaurant's own devices; guests above need no device.
+  if (/^\/kitchen\/?$/.test(window.location.pathname)) return <DeviceGate><KitchenApp /></DeviceGate>;
+  return <DeviceGate><StaffApp /></DeviceGate>;
 }
 
 /** Admins and cashiers reach the kitchen board only while the Kitchen Display is on. Kitchen staff cannot read the Marketplace, so their board explains a turned-off KDS itself. */
@@ -78,7 +84,7 @@ function CustomersRoute({ user, onNavigate }: { user: User; onNavigate: (page: P
   const { ready, isEnabled } = useIntegrations();
   if (!ready) return <p role="status">Loading customers…</p>;
   if (!isEnabled("crm")) return <IntegrationOff name="CRM & Loyalty" canManage={userCan(user, "integrations.configure")} onOpenMarketplace={() => onNavigate({ name: "marketplace" })} />;
-  return <Customers isAdmin={userCan(user, "settings.manage")} canExport={userCan(user, "crm.export")} />;
+  return <Customers isAdmin={userCan(user, "settings.manage")} canExport={userCan(user, "crm.export")} onOpenSettings={(section) => onNavigate({ name: "settings", section })} />;
 }
 
 /** A page that belongs to a module: while the module is not available it explains why instead. */
@@ -94,6 +100,7 @@ function StaffApp() {
   usePosShortcuts();
   const [state, setState] = useState<State>({ kind: "loading" });
   const [demo, setDemo] = useState(false);
+
   const navigationGuard = useRef(new Set<NavigationGuard>());
   const captainEntry = isCaptainPath();
   const androidBack = useRef<() => boolean>(() => false);
@@ -129,6 +136,7 @@ function StaffApp() {
       try {
         const { needsSetup, demo, activation = "none", licensed = true } = await apiFetch<{ needsSetup: boolean; demo?: boolean; activation?: SetupActivation; licensed?: boolean }>("/api/needs-setup");
         setDemo(!!demo);
+
         if (needsSetup) return setState({ kind: "setup", activation, licensed });
         if (session.token) {
           try {
@@ -170,12 +178,13 @@ function StaffApp() {
       const captain = user.role === "waiter" || (captainEntry && user.role !== "kitchen");
       const canQuickBill = !captain && userCan(user, "bills.settle");
       const canLeave = () => Array.from(navigationGuard.current).every(guard => guard());
-      const go = (next: Page) => { if ((next.name !== "takeaway" || canQuickBill) && canLeave()) setState({ kind: "in", user, page: next }); };
-      const onOpenOrder = (orderId: string) => setState({ kind: "in", user, page: { name: "order", orderId } });
-      const onBack = () => setState({ kind: "in", user, page: { name: "tables" } });
+      const go = (next: Page) => { if ((next.name !== "takeaway" || canQuickBill) && canLeave()) setState({ kind: "in", user, page: next.name === "takeaway" ? { ...next, requestId: Date.now() } : next }); };
+      const orderReturn = page.name === "order" ? page.returnTo ?? "tables" : page.name === "orders" || page.name === "takeaway" ? "orders" : "tables";
+      const onOpenOrder = (orderId: string) => setState({ kind: "in", user, page: { name: "order", orderId, returnTo: orderReturn } });
+      const onBack = () => setState({ kind: "in", user, page: { name: orderReturn } });
       androidBack.current = () => { if (page.name === "tables") return false; if (canLeave()) onBack(); return true; };
       return (
-        <CurrentUserProvider user={user}><NavigationGuardContext.Provider value={navigationGuard}><IntegrationsProvider key={user.id} user={user}><ModulesProvider key={user.id}><div className={`app-shell${captain ? " captain-shell" : ""}${page.name === "tables" || page.name === "order" || page.name === "takeaway" ? " compact-workspace" : ""}${page.name === "tables" ? " tables-workspace" : page.name === "order" || page.name === "takeaway" ? " order-workspace" : ""}`}>
+        <CurrentUserProvider user={user}><NavigationGuardContext.Provider value={navigationGuard}><IntegrationsProvider key={user.id} user={user}><ModulesProvider key={user.id}><div className={`app-shell${captain ? " captain-shell" : " sales-shell"}${page.name === "tables" || page.name === "order" || page.name === "takeaway" ? " compact-workspace" : ""}${page.name === "tables" ? " tables-workspace" : page.name === "order" || page.name === "takeaway" ? " order-workspace" : ""}`}>
           {captain ? <CaptainNav user={user} onNavigate={go} beforeLogout={canLeave} onLogout={() => setState({ kind: "login" })} /> : <NavBar user={user} page={page} onNavigate={go} beforeLogout={canLeave} onLogout={() => setState({ kind: "login" })} />}
           <div className="app-body">
           <DemoBanner demo={demo} />
@@ -184,17 +193,27 @@ function StaffApp() {
           <LicenseGate key={user.id} user={user}>
           {/* Sibling keys must differ; each still starts afresh when another staff member signs in. */}
           <ConnectionStatus key={`connection-${user.id}`} userId={user.id} captain={captain} onOpenOrder={(orderId) => { if (canLeave()) onOpenOrder(orderId); }} />
+          <BusinessDaySync key={`day-${user.id}`} />
+          <DeviceSettingsSync key={`device-${user.id}`} />
           <QrNotifications key={`qr-${user.id}`} enabled={user.role !== "kitchen"} onReview={() => go({ name: "tables", qrInbox: Date.now() })}>
           <main className="workspace" id="main-content">
           {page.name === "home" && <Home user={user} onNavigate={go} />}
-          {page.name === "orders" && <OrderBoard user={user} onOpenOrder={onOpenOrder} onNewOrder={canQuickBill ? () => go({ name: "takeaway" }) : undefined} />}
+          {page.name === "orders" && <OrderBoard user={user} onOpenOrder={onOpenOrder} />}
           {page.name === "tables" && <Tables user={user} captain={captain} qrInbox={page.qrInbox} onOpenOrder={onOpenOrder} onTakeaway={() => go({ name: "takeaway" })} />}
-          {page.name === "takeaway" && canQuickBill && <ModuleRoute id="takeaway" user={user} onNavigate={go}><QuickTakeaway key={user.id} user={user} onBack={onBack} onOpenOrder={onOpenOrder} /></ModuleRoute>}
+          {page.name === "takeaway" && canQuickBill && <ModuleRoute id="takeaway" user={user} onNavigate={go}><QuickTakeaway key={`${user.id}-${page.requestId ?? 0}`} user={user} onBack={onBack} onOpenOrder={onOpenOrder} /></ModuleRoute>}
           {page.name === "order" && <OrderScreen key={page.orderId} user={user} captain={captain} orderId={page.orderId} onBack={onBack} onOpenOrder={onOpenOrder} quickBilling={canQuickBill} onHold={() => { releaseHeldTakeaway(user.id, page.orderId); onBack(); }} onNextTakeaway={() => go({ name: "takeaway" })} />}
           {page.name === "kitchen" && <KitchenRoute user={user} onNavigate={go} />}
+          {page.name === "offers" && user.role === "admin" && userCan(user, "integrations.configure") && userCan(user, "integrations.read") && <Catalog initialOffers />}
           {page.name === "catalog" && userCan(user, "catalog.manage") && <Catalog />}
-          {page.name === "users" && userCan(user, "users.manage") && <Users />}
-          {page.name === "settings" && userCan(user, "settings.manage") && <Settings key={page.section ?? ""} section={page.section} />}
+          {page.name === "users" && userCan(user, "users.manage") && <section aria-label="Users">
+            <div className="tabs" role="group" aria-label="User pages">
+              <button aria-pressed={!page.section} onClick={() => go({ name: "users" })}>Staff accounts</button>
+              {userCan(user, "settings.manage") && <button aria-pressed={page.section === "alerts"} onClick={() => go({ name: "users", section: "alerts" })}>Staff Alerts</button>}
+            </div>
+            {page.section === "alerts" && userCan(user, "settings.manage") ? <ActivityAlertSettings /> : <Users onOpenDiscounts={userCan(user, "settings.manage") ? () => go({ name: "settings", section: "discounts" }) : undefined} />}
+          </section>}
+          {page.name === "settings" && (userCan(user, "settings.manage") || userCan(user, "printers.read")) && <Settings key={page.section ?? ""} section={page.section} />}
+
           {page.name === "bills" && <Bills onOpenOrder={onOpenOrder} />}
           {page.name === "reports" && <SalesReports initialTab={page.tab} initialPeriod={page.period} canSeeCosts={userCan(user, "costs.read")} canSeeStaff={userCan(user, "users.manage")} canSeeZomato={userCan(user, "zomato.read")} canSettle={userCan(user, "bills.settle")} onOpenOrder={onOpenOrder} />}
           {page.name === "inventory" && <ModuleRoute id="inventory" user={user} onNavigate={go}><Inventory user={user} /></ModuleRoute>}

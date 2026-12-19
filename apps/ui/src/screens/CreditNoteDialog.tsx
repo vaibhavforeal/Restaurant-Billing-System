@@ -1,7 +1,11 @@
+import { groupAddonLines } from "../addon-cart";
+import "../addons.css";
 import { useEffect, useId, useRef, useState } from "react";
-import type { Bill, BillCreditNote } from "@masalapos/domain";
+import { chargeLabel, type Bill, type BillCreditNote } from "@masalapos/domain/billing";
+import { billChargesGst } from "@masalapos/domain/gst";
 import { ApiError, apiFetch, authHeaders, session } from "../api";
-import { PAY_MODES, REFUND_REASONS, clampRefundQty, creditReason, defaultRefundRows, refundRowsError, refundableQty, type PayMode } from "../credit-note-form";
+import { PAY_MODES, REFUND_REASONS, clampRefundQty, creditPreviewBody, creditReason, defaultRefundRows, packagingTickbox, previewPending, refundRowsError, refundableQty, type PayMode } from "../credit-note-form";
+import { printerField as printerRequestField } from "../device-settings";
 import { paiseToRupees, rupeesToPaise } from "../money";
 import type { Order, OrderItem, PrintJobInfo } from "../types";
 import { uuid } from "../uuid";
@@ -15,7 +19,11 @@ interface Preview {
   lines: Array<{ orderItemId: string; name: string; qty: number; totalPaise: number }>;
   taxes: Array<{ gstRate: number; taxablePaise: number; cgstPaise: number; sgstPaise: number }>;
   totals: { taxablePaise: number; cgstPaise: number; sgstPaise: number; roundingPaise: number; totalPaise: number };
+  /** Service and packaging charges credited back, one line each. */
+  charges?: Array<{ kind: string; label: string; percentBp?: number; totalPaise: number }>;
   refundable: Refundable;
+  /** For a refund: the items' packaging that "Refund packaging" gives back; 0 when there is none. */
+  packagingPaise?: number;
 }
 interface IssuedCredit { bill: Bill; creditNote: BillCreditNote; order: Order }
 type RefundDraft = { id: string; mode: PayMode; amount: string };
@@ -23,8 +31,10 @@ type RefundDraft = { id: string; mode: PayMode; amount: string };
 const modeLabel = (mode: string) => mode.toUpperCase();
 
 /** Print or view the slip of one credit note. `selectable` lets the cashier pick the printer; otherwise `printerId` is used as is. */
-export function CreditNoteActions({ note, printers, printerId, selectable = false, printLabel = "Print credit note" }: {
-  note: Pick<BillCreditNote, "id" | "cnNo">; printers: Printer[]; printerId: string; selectable?: boolean; printLabel?: string;
+export function CreditNoteActions({ note, printers, printerId, devicePrinterId, selectable = false, printLabel = "Print credit note" }: {
+  note: Pick<BillCreditNote, "id" | "creditNoteRef">; printers: Printer[]; printerId: string;
+  /** This device's own bill printer: the main PC uses it when the print request names none. */
+  devicePrinterId: string | null; selectable?: boolean; printLabel?: string;
 }) {
   const [chosen, setChosen] = useState(() => printers.some((p) => p.id === printerId) ? printerId : "");
   const [busy, setBusy] = useState(false);
@@ -45,8 +55,8 @@ export function CreditNoteActions({ note, printers, printerId, selectable = fals
     finally { lock.current = false; setBusy(false); }
   }
   const print = () => run(async () => {
-    const result = await apiFetch<{ job: PrintJobInfo }>(`/api/credit-notes/${note.id}/print`, { method: "POST", body: JSON.stringify({ printerId: target }) });
-    setMessage(`CN-${note.cnNo} queued for printing${result.job.printerName ? ` on ${result.job.printerName}` : ""}.`);
+    const result = await apiFetch<{ job: PrintJobInfo }>(`/api/credit-notes/${note.id}/print`, { method: "POST", body: JSON.stringify(printerRequestField(target, devicePrinterId)) });
+    setMessage(`${note.creditNoteRef} queued for printing${result.job.printerName ? ` on ${result.job.printerName}` : ""}.`);
   });
   const view = () => run(async () => {
     const response = await fetch(`/api/credit-notes/${note.id}/receipt`, { headers: authHeaders() });
@@ -59,27 +69,27 @@ export function CreditNoteActions({ note, printers, printerId, selectable = fals
       {selectable && printers.length > 0 && <label htmlFor={printerField}>Printer <select id={printerField} value={chosen} disabled={busy} onChange={(e) => setChosen(e.target.value)}>
         <option value="">Choose a printer</option>{printers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select></label>}
-      {target && <button type="button" className={selectable ? "primary" : ""} disabled={busy} aria-label={`${printLabel} CN-${note.cnNo}`} onClick={() => void print()}>{printLabel}</button>}
-      <button type="button" disabled={busy} aria-label={`View CN-${note.cnNo}`} onClick={() => void view()}>View</button>
+      {target && <button type="button" className={selectable ? "primary" : ""} disabled={busy} aria-label={`${printLabel} ${note.creditNoteRef}`} onClick={() => void print()}>{printLabel}</button>}
+      <button type="button" disabled={busy} aria-label={`View ${note.creditNoteRef}`} onClick={() => void view()}>View</button>
       {html && <button type="button" disabled={!frameReady} onClick={() => frame.current?.contentWindow?.print()}>Print / save PDF</button>}
       {html && <button type="button" onClick={() => setHtml("")}>Hide</button>}
     </div>
     {error && <p className="billing-error" role="alert">{error}</p>}
     {message && <p className="billing-message" role="status">{message}</p>}
-    {html && <iframe className="billing-receipt-frame" ref={frame} title={`Credit note CN-${note.cnNo}`} sandbox="allow-same-origin allow-modals" srcDoc={html} onLoad={() => setFrameReady(true)} />}
+    {html && <iframe className="billing-receipt-frame" ref={frame} title={`Credit note ${note.creditNoteRef}`} sandbox="allow-same-origin allow-modals" srcDoc={html} onLoad={() => setFrameReady(true)} />}
   </div>;
 }
 
 /** Credit notes of a bill, newest last: number, date, kind, amount, reason, who requested and approved, and a reprint. */
-export function CreditNoteList({ notes, printers, printerId }: { notes: BillCreditNote[]; printers: Printer[]; printerId: string }) {
+export function CreditNoteList({ notes, printers, printerId, devicePrinterId }: { notes: BillCreditNote[]; printers: Printer[]; printerId: string; devicePrinterId: string | null }) {
   if (!notes.length) return null;
   return <section className="credit-note-list" aria-label="Credit notes">
     <h3>Credit notes</h3>
     <ul>{notes.map((note) => <li key={note.id}>
-      <div className="credit-note-head"><strong>CN-{note.cnNo}</strong><span>{new Date(note.createdAt).toLocaleString()}</span><span className="credit-note-kind">{note.kind === "void" ? "Void" : "Refund"}</span><strong className="pos-money">{money(note.totalPaise)}</strong></div>
+      <div className="credit-note-head"><strong>{note.creditNoteRef}</strong><span>{new Date(note.createdAt).toLocaleString()}</span><span className="credit-note-kind">{note.kind === "void" ? "Void" : "Refund"}</span><strong className="pos-money">{money(note.totalPaise)}</strong></div>
       <p>Reason: {note.reason}</p>
       <p className="muted">Requested by {note.requestedByName} · Approved by {note.approvedByName}{note.refunds.length > 0 && ` · Refunded ${note.refunds.map((r) => `${modeLabel(r.mode)} ${money(r.amountPaise)}`).join(" + ")}`}</p>
-      <CreditNoteActions note={note} printers={printers} printerId={printerId} printLabel="Reprint" />
+      <CreditNoteActions note={note} printers={printers} printerId={printerId} devicePrinterId={devicePrinterId} printLabel="Reprint" />
     </li>)}</ul>
   </section>;
 }
@@ -87,38 +97,39 @@ export function CreditNoteList({ notes, printers, printerId }: { notes: BillCred
 /** The items of an issued bill with how many were billed and refunded. */
 export function BillItemLines({ items, refundedQty, showRefunded }: { items: OrderItem[]; refundedQty: Record<string, number>; showRefunded: boolean }) {
   // A combo is billed and refunded as one line; the items in it are not lines of their own.
-  const billed = items.filter((item) => item.status !== "cancelled" && !item.parentItemId);
+  const billed = groupAddonLines(items.filter((item) => item.status !== "cancelled" && !item.parentItemId));
   if (!billed.length) return null;
   return <section className="bill-item-lines" aria-label="Billed items">
     <h3>Items</h3>
-    <ul>{billed.map((item) => <li key={item.id}><span>{item.name}</span><span className="muted">{item.qty} billed{showRefunded ? ` · ${refundedQty[item.id] ?? 0} refunded` : ""}</span></li>)}</ul>
+    <ul>{billed.map((item) => <li key={item.id} className={item.addonOfItemId ? "addon-line" : ""}><span>{item.addonOfItemId ? "+ " : ""}{item.name}</span><span className="pos-money">{money(item.qty * item.pricePaise)}</span><span className="muted">{item.qty} billed{showRefunded ? ` · ${refundedQty[item.id] ?? 0} refunded` : ""}</span></li>)}</ul>
   </section>;
 }
 
-export function CreditNoteDialog({ kind, bill, items, role, printers, printerId, onClose, onIssued, onStale }: {
+export function CreditNoteDialog({ kind, bill, items, role, printers, printerId, devicePrinterId, onClose, onIssued, onStale }: {
   kind: "void" | "refund" | null;
   bill: Bill;
   items: OrderItem[];
   role: "admin" | "cashier" | "waiter" | "kitchen";
   printers: Printer[];
   printerId: string;
+  devicePrinterId: string | null;
   onClose: () => void;
   onIssued: (result: IssuedCredit) => void;
   /** The server says the bill changed: reload it. */
   onStale: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const title = `${kind === "refund" ? "Refund items" : "Void bill"} · Bill #${bill.billNo}`;
+  const title = `${kind === "refund" ? "Refund items" : "Void bill"} · Bill ${bill.invoiceNo}`;
   return <WorkspaceDialog open={kind !== null} title={title} className="credit-note-dialog" busy={busy} onClose={onClose}>
-    {kind && <CreditBody kind={kind} bill={bill} items={items} role={role} printers={printers} printerId={printerId} onBusyChange={setBusy} onClose={onClose} onIssued={onIssued} onStale={onStale} />}
+    {kind && <CreditBody kind={kind} bill={bill} items={items} role={role} printers={printers} printerId={printerId} devicePrinterId={devicePrinterId} onBusyChange={setBusy} onClose={onClose} onIssued={onIssued} onStale={onStale} />}
   </WorkspaceDialog>;
 }
 
-function CreditBody({ kind, bill, items, role, printers, printerId, onBusyChange, onClose, onIssued, onStale }: {
-  kind: "void" | "refund"; bill: Bill; items: OrderItem[]; role: "admin" | "cashier" | "waiter" | "kitchen"; printers: Printer[]; printerId: string;
+function CreditBody({ kind, bill, items, role, printers, printerId, devicePrinterId, onBusyChange, onClose, onIssued, onStale }: {
+  kind: "void" | "refund"; bill: Bill; items: OrderItem[]; role: "admin" | "cashier" | "waiter" | "kitchen"; printers: Printer[]; printerId: string; devicePrinterId: string | null;
   onBusyChange: (busy: boolean) => void; onClose: () => void; onIssued: (result: IssuedCredit) => void; onStale: () => void;
 }) {
-  const billable = items.filter((item) => item.status !== "cancelled" && !item.parentItemId);
+  const billable = groupAddonLines(items.filter((item) => item.status !== "cancelled" && !item.parentItemId));
   const unpaid = bill.status === "unpaid";
   const [qty, setQty] = useState<Record<string, number>>({});
   const [pick, setPick] = useState("");
@@ -128,6 +139,11 @@ function CreditBody({ kind, bill, items, role, printers, printerId, onBusyChange
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [previewError, setPreviewError] = useState("");
   const [tick, setTick] = useState(0);
+  const [refundPackaging, setRefundPackaging] = useState(true);
+  // The packaging on offer for these lines; it does not depend on the tickbox, so ticking keeps the box in place.
+  const [packagingOffer, setPackagingOffer] = useState<{ linesKey: string; paise: number } | null>(null);
+  // The lines the last preview finished for, with or without an error.
+  const [settledLinesKey, setSettledLinesKey] = useState<string | null>(null);
   const [rows, setRows] = useState<RefundDraft[]>([]);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -137,8 +153,10 @@ function CreditBody({ kind, bill, items, role, printers, printerId, onBusyChange
   const ids = { reason: useId(), pin: useId() };
 
   const lines = billable.map((item) => ({ orderItemId: item.id, qty: qty[item.id] ?? 0 })).filter((line) => line.qty > 0);
-  const key = JSON.stringify(lines);
+  const linesKey = JSON.stringify(lines);
   const needsItems = kind === "refund";
+  const key = JSON.stringify({ lines, refundPackaging });
+  const tickbox = packagingTickbox(packagingOffer, linesKey, previewPending(lines.length, linesKey, settledLinesKey));
 
   useEffect(() => {
     if (result) return;
@@ -146,10 +164,10 @@ function CreditBody({ kind, bill, items, role, printers, printerId, onBusyChange
     if (needsItems && !lines.length) { setLoadingPreview(false); return; }
     let active = true;
     setLoadingPreview(true);
-    apiFetch<{ preview: Preview }>(`/api/bills/${bill.id}/credit-preview`, { method: "POST", body: JSON.stringify(needsItems ? { kind, lines } : { kind }) })
-      .then((r) => { if (active) setPreview({ ...r.preview, key }); })
+    apiFetch<{ preview: Preview }>(`/api/bills/${bill.id}/credit-preview`, { method: "POST", body: JSON.stringify(creditPreviewBody(kind, lines, refundPackaging)) })
+      .then((r) => { if (active) { setPreview({ ...r.preview, key }); setPackagingOffer({ linesKey, paise: r.preview.packagingPaise ?? 0 }); } })
       .catch((e: unknown) => { if (active) setPreviewError(e instanceof Error ? e.message : "Could not work out the credit"); })
-      .finally(() => { if (active) setLoadingPreview(false); });
+      .finally(() => { if (active) { setLoadingPreview(false); setSettledLinesKey(linesKey); } });
     return () => { active = false; };
   }, [kind, key, tick, bill.id, result]);
 
@@ -175,7 +193,7 @@ function CreditBody({ kind, bill, items, role, printers, printerId, onBusyChange
   async function submit() {
     if (lock.current || !ready || !preview) return;
     const refunds = unpaid ? [] : parsed.filter((row) => row.amountPaise).map((row) => ({ mode: row.mode, amountPaise: row.amountPaise! }));
-    const request = { reason, refunds, ...(needsItems ? { lines } : {}) };
+    const request = { reason, refunds, ...(needsItems ? { lines, refundPackaging } : {}) };
     // A retry of the same request replays; a changed request needs its own reference.
     const fingerprint = JSON.stringify({ kind, ...request });
     if (attempt.current?.fingerprint !== fingerprint) attempt.current = { clientRef: uuid(), fingerprint };
@@ -210,8 +228,8 @@ function CreditBody({ kind, bill, items, role, printers, printerId, onBusyChange
   if (result) {
     const note = result.creditNote;
     return <div className="credit-note-result">
-      <p className="billing-message" role="status">Credit note CN-{note.cnNo} issued for {money(note.totalPaise)}.{note.refunds.length > 0 && ` Refunded ${note.refunds.map((r) => `${modeLabel(r.mode)} ${money(r.amountPaise)}`).join(" + ")}.`}</p>
-      <CreditNoteActions note={note} printers={printers} printerId={printerId} selectable />
+      <p className="billing-message" role="status">Credit note {note.creditNoteRef} issued for {money(note.totalPaise)}.{note.refunds.length > 0 && ` Refunded ${note.refunds.map((r) => `${modeLabel(r.mode)} ${money(r.amountPaise)}`).join(" + ")}.`}</p>
+      <CreditNoteActions note={note} printers={printers} printerId={printerId} devicePrinterId={devicePrinterId} selectable />
       <div className="credit-note-footer"><button type="button" className="primary" onClick={onClose}>Done</button></div>
     </div>;
   }
@@ -227,8 +245,8 @@ function CreditBody({ kind, bill, items, role, printers, printerId, onBusyChange
         const left = refundableQty(item.qty, refunded);
         const value = qty[item.id] ?? 0;
         const set = (next: number) => setQty((all) => ({ ...all, [item.id]: clampRefundQty(next, item.qty, refunded) }));
-        return <li key={item.id}>
-          <div><strong>{item.name}</strong><span className="muted"> {item.qty} billed · {refunded} refunded{left === 0 ? " · nothing left to refund" : ""}</span></div>
+        return <li key={item.id} className={item.addonOfItemId ? "addon-line" : ""}>
+          <div><strong>{item.addonOfItemId ? "+ " : ""}{item.name}</strong><span className="muted"> {item.qty} billed · {refunded} refunded{left === 0 ? " · nothing left to refund" : ""}</span></div>
           <div className="credit-note-stepper">
             <button type="button" aria-label={`Fewer ${item.name}`} disabled={value <= 0} onClick={() => set(value - 1)}>−</button>
             <input type="number" inputMode="numeric" min={0} max={left} step={1} aria-label={`Quantity to refund of ${item.name}`} value={value} disabled={left === 0} onChange={(e) => set(Number(e.target.value))} />
@@ -248,13 +266,16 @@ function CreditBody({ kind, bill, items, role, printers, printerId, onBusyChange
 
     <section className="credit-note-preview" aria-label="Credit preview" aria-live="polite">
       <h3>Credit note</h3>
-      {needsItems && !lines.length && <p className="muted">Choose how many of each item to refund.</p>}
+      {needsItems && tickbox && <label className="credit-note-packaging">
+        <input type="checkbox" checked={refundPackaging} disabled={busy} onChange={(e) => setRefundPackaging(e.target.checked)} />
+        <span>Refund packaging{tickbox.amountPaise !== null && ` (${money(tickbox.amountPaise)})`}</span>
+      </label>}
       {loadingPreview && <p role="status">Working out the credit…</p>}
       {previewError && <p className="billing-error" role="alert">{previewError}</p>}
       {preview && preview.key === key && <>
-        <ul>{preview.lines.map((line) => <li key={line.orderItemId}><span>{line.qty} × {line.name}</span><span className="pos-money">{money(line.totalPaise)}</span></li>)}</ul>
+        <ul>{preview.lines.map((line) => <li key={line.orderItemId} className={items.find((item) => item.id === line.orderItemId)?.addonOfItemId ? "addon-line" : ""}><span>{items.find((item) => item.id === line.orderItemId)?.addonOfItemId ? "+ " : ""}{line.qty} × {line.name}</span><span className="pos-money">{money(line.totalPaise)}</span></li>)}{(preview.charges ?? []).map((c) => <li key={c.kind}><span>{chargeLabel(c)}</span><span className="pos-money">{money(c.totalPaise)}</span></li>)}</ul>
         <dl className="pos-totals">
-          {bill.receipt.gstMode !== "included" ? <><dt>Item value</dt><dd>{money(preview.totals.taxablePaise)}</dd></> : <>
+          {!billChargesGst(bill.receipt) ? <><dt>Item value</dt><dd>{money(preview.totals.taxablePaise)}</dd></> : <>
             <dt>Taxable value</dt><dd>{money(preview.totals.taxablePaise)}</dd>
             <dt>CGST</dt><dd>{money(preview.totals.cgstPaise)}</dd>
             <dt>SGST</dt><dd>{money(preview.totals.sgstPaise)}</dd>

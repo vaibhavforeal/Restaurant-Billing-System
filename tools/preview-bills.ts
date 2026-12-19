@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { calculateBill, RECEIPT_STYLES, type Bill } from "@masalapos/domain";
-import { receiptHtml, receiptSlip } from "../apps/server/src/print/receipt.js";
+import { receiptHtml, receiptSlip } from "@masalapos/print";
 import { billStyleGallery } from "./bill-style-gallery.js";
 
 const output = resolve(".e2e-scratch/bill-design");
@@ -18,7 +18,7 @@ const items = [
 ];
 const totals = calculateBill(items, 5000);
 const bill: Bill = {
-  ...totals, id: "preview-bill", billNo: 1042, orderId: "preview-order", status: "paid",
+  ...totals, id: "preview-bill", billNo: 1042, invoiceNo: "MP/26-27/1042", orderId: "preview-order", status: "paid",
   createdAt: new Date(2026, 9, 9, 13, 42).getTime(), discountNote: "Loyalty discount",
   refundState: "none", creditNotes: [], refundedQty: {},
   receipt: { restaurantName: "MasalaPOS Kitchen", address: "12 Market Road, Indiranagar\nBengaluru, Karnataka 560038",

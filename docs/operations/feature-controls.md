@@ -15,12 +15,10 @@ back on later. A restaurant can never switch on a module MasalaPOS has not inclu
 | Inventory | Back office | — | Included | Included |
 | Recipes | Back office | Inventory | — | Included |
 | Dish costing | Back office | Recipes | — | Included |
-| Reports & analytics | Back office | — | Included | Included |
-| Sales dashboard | Back office | Reports & analytics | Included | Included |
 | Zomato | Add-on | — | Included | Included |
 | Kitchen Display (KDS) | Add-on | — | — | Included |
 | CRM & Loyalty | Add-on | — | Included | Included |
-| Dynamic Reports | Add-on | Reports & analytics, Sales dashboard | — | Included |
+| Dynamic Reports | Add-on | Always-on reporting | — | Included |
 
 The plan columns are the starting point for a new restaurant. MasalaPOS can allow or
 block any module for any restaurant on top of its plan.
@@ -43,7 +41,7 @@ A module works when all three hold:
 In the [MasalaPOS Portal](vendor-portal.md), open the customer, then **Counters**, then the counter. Its **Modules** table shows each module, whether the plan includes it, and MasalaPOS's choice for this counter: **Follow the plan**, **Allow** or **Block**. Only admins change it; everyone else sees it.
 
 - Saving signs the counter's current licence terms with the new modules as the next licence revision.
-  - The restaurant's MasalaPOS collects it within an hour, or at once when an admin presses **Check for renewal** in **Settings → Plan and devices**.
+  - The restaurant's MasalaPOS collects it within an hour, or at once when an admin presses **Check for renewal** in **Settings → Plan**.
   - Until then the counter shows "Waiting for its next check-in".
 - An order can set modules too (**Modules** on the order). They become the counter's choices when it activates with that order, or when a renewal order is paid.
 - A counter whose licence has run out gets no new revision. Its next order carries the change, because every licence the service issues includes MasalaPOS's choices.
@@ -64,7 +62,7 @@ modules. Each card shows its state:
 Administrators use the switches; cashiers see the same cards read-only. A change applies to
 every counter at once.
 
-**Settings → Plan and devices** lists the modules the licence includes.
+**Settings → Plan** lists the modules the licence includes.
 
 ## What switching a module off does
 
@@ -79,8 +77,6 @@ Turning a module off never deletes anything, and work already started can be fin
 | Inventory | The Inventory page and stock edits | Sales keep deducting stock |
 | Recipes | Editing recipes | Saved recipes keep deducting stock |
 | Dish costing | Costing pages, the profit report, entering costs on purchases | Cost keeps being recorded on sales |
-| Reports & analytics | Sales, collections, item, analytics, custom and CRM reports | Bills, Day-end / GST, Cash & day close, Zomato reconciliation |
-| Sales dashboard | The dashboard on the home screen | — |
 | Zomato, Kitchen Display, CRM & Loyalty | See [Marketplace](marketplace.md) and [Customers & loyalty](customers-and-loyalty.md) | Saved data |
 
 A page whose module is off explains why: not included, switched off, or waiting on another

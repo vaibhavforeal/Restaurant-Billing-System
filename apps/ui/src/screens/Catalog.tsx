@@ -1,9 +1,11 @@
+import { AddonGroupsManager } from "./AddonGroupsManager";
+import { OffersManager } from "./OffersManager";
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "../api";
 import { priceForTier } from "@masalapos/domain/pricing";
 import { paiseToRupees } from "../money";
 import { useIntegrations } from "../integrations";
-import type { Category, Product, Station, StationInfo } from "../types";
+import type { AddonGroup, Category, Product, Station, StationInfo } from "../types";
 import { ProductEditor } from "./ProductEditor";
 import { CatalogTransfer } from "./CatalogTransfer";
 import { useNavigationGuard } from "../navigation-guard";
@@ -24,12 +26,18 @@ function CatalogWriteGuard({ busy }: { busy: boolean }) {
   return null;
 }
 
-export function Catalog() {
+export function Catalog({ initialOffers = false, onOffersClose }: { initialOffers?: boolean; onOffersClose?: () => void }) {
   const { isEnabled } = useIntegrations();
   const zomato = isEnabled("zomato");
+  const [addonGroups, setAddonGroups] = useState<AddonGroup[]>([]);
+  const [managingAddons, setManagingAddons] = useState(false);
+  const [managingOffers, setManagingOffers] = useState(initialOffers);
+  const offersEnabled = isEnabled("offers");
   const [categories, setCategories] = useState<Category[]>([]);
+  const [search, setSearch] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
   const [defaultGstRate, setDefaultGstRate] = useState(5);
+  const [packagingPerItem, setPackagingPerItem] = useState(false);
   const [stations, setStations] = useState<Station[]>([]);
   const [selectedCat, setSelectedCat] = useState<string | null>(null);
   const [editing, setEditing] = useState<Product | "new" | "new-combo" | null>(null);
@@ -40,14 +48,17 @@ export function Catalog() {
   const lock = useRef(false);
 
   async function reload() {
-    const [c, p, s] = await Promise.all([
+    const [c, p, s, a] = await Promise.all([
       apiFetch<{ categories: Category[] }>("/api/categories"),
-      apiFetch<{ products: Product[]; defaultGstRate: number }>("/api/products"),
+      apiFetch<{ products: Product[]; defaultGstRate: number; packagingPerItem?: boolean }>("/api/products"),
       apiFetch<{ stations: StationInfo[] }>("/api/kot-stations"),
+      apiFetch<{ groups: AddonGroup[] }>("/api/addon-groups"),
     ]);
+    setAddonGroups(a.groups);
     setCategories(c.categories);
     setProducts(p.products);
     setDefaultGstRate(p.defaultGstRate);
+    setPackagingPerItem(p.packagingPerItem === true);
     setStations(s.stations.filter((st) => st.isActive));
     setSelectedCat((cur) => cur ?? c.categories[0]?.id ?? null);
   }
@@ -55,6 +66,8 @@ export function Catalog() {
   useEffect(() => {
     reload().catch(() => setError("Failed to load catalog"));
   }, []);
+
+  useEffect(() => { if (!offersEnabled) setManagingOffers(false); }, [offersEnabled]);
 
   async function run(action: () => Promise<unknown>, key = "catalog") {
     if (lock.current) return;
@@ -67,10 +80,10 @@ export function Catalog() {
     } finally { lock.current = false; setBusy(null); }
   }
 
-  function toggleSoldOut(product: Product) {
+  function toggleAvailability(product: Product) {
     void run(async () => {
       await apiFetch(`/api/products/${product.id}`, { method: "PATCH", body: JSON.stringify({ isSoldOut: !product.isSoldOut }) });
-      setMessage(`${product.name} is ${product.isSoldOut ? "available" : "sold out"} for new orders.`);
+      setMessage(`${product.name} is ${product.isSoldOut ? "enabled" : "disabled"} for new orders.`);
     }, product.id);
   }
 
@@ -104,15 +117,20 @@ export function Catalog() {
     if (name && name !== cat.name) patchCategory(cat.id, { name });
   }
 
+  if (managingAddons) return <AddonGroupsManager groups={addonGroups} products={products} onChanged={reload} onClose={() => setManagingAddons(false)} />;
+  if (managingOffers && offersEnabled) return <OffersManager categories={categories} products={products} onClose={onOffersClose ?? (() => setManagingOffers(false))} />;
+
   if (editing) {
     return (
       <ProductEditor
         product={editing === "new" || editing === "new-combo" ? null : editing}
         kind={editing === "new-combo" ? "combo" : "item"}
         products={products}
+        addonGroups={addonGroups}
         defaultCategoryId={selectedCat}
         categories={categories}
         defaultGstRate={defaultGstRate}
+        packagingPerItem={packagingPerItem}
         stations={stations}
         onDone={() => {
           setEditing(null);
@@ -122,7 +140,11 @@ export function Catalog() {
     );
   }
 
-  const visible = products.filter((p) => p.categoryId === selectedCat);
+  const query = search.trim().toLowerCase();
+  const visible = products.filter((p) => query
+    ? p.name.toLowerCase().includes(query) || (p.description ?? "").toLowerCase().includes(query)
+    : p.categoryId === selectedCat);
+  const categoryNames = new Map(categories.map((category) => [category.id, category.name]));
 
   return (
     <div className="catalog-layout">
@@ -137,7 +159,7 @@ export function Catalog() {
           {categories.map((c) => (
             <li key={c.id} style={{ display: "flex", gap: 4, alignItems: "center", padding: "4px 0", opacity: c.isActive ? 1 : 0.45 }}>
               <button
-                className={c.id === selectedCat ? "primary soft" : ""} onClick={() => setSelectedCat(c.id)}
+                aria-pressed={c.id === selectedCat} onClick={() => { setSearch(""); setSelectedCat(c.id); }}
                 style={{ flex: 1, textAlign: "left", padding: 8, fontWeight: c.id === selectedCat ? 700 : 400 }}
               >
                 {c.name}
@@ -154,20 +176,20 @@ export function Catalog() {
       </aside>
 
       <div className="panel catalog-products">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div className="catalog-products-heading">
           <h2>Products</h2>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button onClick={() => setEditing("new-combo")} disabled={!selectedCat || busy !== null} style={{ padding: "8px 16px" }}>
+          <div className="catalog-create-actions">
+            <button disabled={busy !== null} onClick={() => setManagingAddons(true)}>Add-on groups</button>
+            {offersEnabled && <button disabled={busy !== null} onClick={() => setManagingOffers(true)}>Offers</button>}
+            <button onClick={() => setEditing("new-combo")} disabled={!selectedCat || busy !== null}>
               New combo
             </button>
-            <button className="primary" onClick={() => setEditing("new")} disabled={!selectedCat || busy !== null} style={{ padding: "8px 16px" }}>
+            <button className="primary" onClick={() => setEditing("new")} disabled={!selectedCat || busy !== null}>
               New product
             </button>
           </div>
         </div>
-        <p className="product-editor-help">Availability applies to new orders. Existing orders stay unchanged.</p>
-        <CatalogTransfer busy={busy !== null} run={run} onImported={setMessage} />
-        <div role="alert" style={{ color: "var(--danger-text, crimson)", minHeight: 20 }}>{error}</div>
+        {error && <div role="alert" className="error-message">{error}</div>}
         {message && <p role="status">{message}</p>}
         <div className="catalog-table-scroll"><table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead>
@@ -180,14 +202,14 @@ export function Catalog() {
               <th>GST</th>
               <th>Veg</th>
               <th>Variants</th>
-              <th>Availability</th>
               <th></th>
+              <th className="catalog-item-availability">Availability</th>
             </tr>
           </thead>
           <tbody>
             {visible.map((p) => (
               <tr key={p.id} style={{ borderBottom: "1px solid #eee", opacity: p.isActive ? 1 : 0.45 }}>
-                <td className="catalog-product-name" style={{ padding: 6 }}><strong>{p.name}</strong>{p.description && <p>{p.description}</p>}{!p.isActive && <small>Inactive · </small>}{p.photoVersion && <small>Photo added</small>}</td>
+                <td className="catalog-product-name" style={{ padding: 6 }}><strong>{p.name}</strong>{query && <small>{categoryNames.get(p.categoryId)}</small>}{p.addonOnly && <small>Add-on only</small>}{p.description && <p>{p.description}</p>}{!p.isActive && <small>Inactive · </small>}{p.photoVersion && <small>Photo added</small>}</td>
                 <td className="pos-money">₹{paiseToRupees(p.pricePaise)}</td>
                 <td className="pos-money">₹{paiseToRupees(p.acPricePaise ?? p.pricePaise)}</td>
                 <td className="pos-money">₹{paiseToRupees(p.takeawayPricePaise ?? p.pricePaise)}</td>
@@ -195,16 +217,21 @@ export function Catalog() {
                 <td>{p.gstRate === null ? "Default" : `${p.gstRate}%`}</td>
                 <td>{p.isVeg ? "🟢" : "🔴"}</td>
                 <td>{p.kind === "combo" ? <span className="catalog-combo">Combo · {p.combo?.map((g) => g.name).join(", ") || "no slots yet"}</span> : p.variants.filter((v) => v.isActive).map((v) => v.name).join(", ") || "—"}</td>
-                <td className="catalog-availability"><span className={p.isSoldOut ? "sold-out" : ""}>{p.isSoldOut ? "Sold out" : "Available"}</span><button disabled={busy !== null} aria-label={`Mark ${p.name} ${p.isSoldOut ? "available" : "sold out"}`} onClick={() => toggleSoldOut(p)}>{busy === p.id ? "Saving…" : p.isSoldOut ? "Mark available" : "Mark sold out"}</button></td>
-                <td>
-                  <button disabled={busy !== null} onClick={() => setEditing(p)}>Edit</button>
+                <td><button disabled={busy !== null} onClick={() => setEditing(p)}>Edit</button></td>
+                <td className="catalog-item-availability">
+                  <button type="button" role="switch" aria-checked={!p.isSoldOut}
+                    aria-label={`Enable ${p.name} for new orders`} disabled={busy !== null}
+                    onClick={() => toggleAvailability(p)}>
+                    <span className="catalog-switch-track" aria-hidden="true" />
+                    {p.isSoldOut ? "Disabled" : "Enabled"}
+                  </button>
                 </td>
               </tr>
             ))}
             {visible.length === 0 && (
               <tr>
                 <td colSpan={zomato ? 10 : 9} style={{ padding: 12, color: "var(--muted)" }}>
-                  No products in this category yet.
+                  {query ? "No products match your search." : "No products in this category yet."}
                 </td>
               </tr>
             )}

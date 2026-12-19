@@ -1,6 +1,7 @@
 import type { ItemPrices, PriceTier } from "@masalapos/domain/pricing";
 import type { DefaultGstRate, GstMode } from "@masalapos/domain/gst";
 import type { ReceiptStyle } from "@masalapos/domain/receipt-styles";
+import type { RoundOff } from "@masalapos/domain/round-off";
 import type { ComboGroup } from "@masalapos/domain/combos";
 export interface Category {
   id: string;
@@ -14,6 +15,8 @@ export interface Variant extends ItemPrices {
   name: string;
   pricePaise: number;
   isActive: boolean;
+  /** Packaging per unit in paise; null uses the product's, 0 is none. */
+  packagingPaise?: number | null;
 }
 
 export interface Product extends ItemPrices {
@@ -33,7 +36,11 @@ export interface Product extends ItemPrices {
   variants: Variant[];
   /** A combo is sold as one line holding items picked from its slots. */
   kind: "item" | "combo";
+  addonOnly?: boolean;
+  addonGroupIds?: string[];
   combo?: ComboGroup[];
+  /** Packaging per unit in paise, added on takeaway and delivery bills when per-item packaging is on. */
+  packagingPaise?: number;
 }
 
 export interface Station {
@@ -50,6 +57,8 @@ export interface PrinterInfo {
   isActive: boolean;
   receiptProfile: PrintProfile;
   kotProfile: PrintProfile;
+  /** The devices whose bills print here and the active KOT stations routed here, by name. */
+  usedBy: { devices: string[]; stations: string[] };
 }
 
 export interface PrintProfile { copies: number; feedLines: number; autoCut: boolean }
@@ -91,7 +100,7 @@ export interface AdminUser {
 
 export interface SettingsData {
   gstMode: GstMode;
-  /** The restaurant's default GST rate, used by items without their own rate. Only meaningful when `gstMode` is "included". */
+  /** The restaurant's default GST rate, used by items without their own rate. Only meaningful when GST is charged (`gstMode` "included" or "exclusive"). */
   gstRate: DefaultGstRate;
   receiptStyle: ReceiptStyle;
   upiId: string;
@@ -105,7 +114,15 @@ export interface SettingsData {
   phone: string;
   gstin: string;
   fssai: string;
+  /** Up to 3 lines of 48 characters printed above the bill items. */
+  receiptHeader: string;
   receiptFooter: string;
+  billShowFssai: boolean;
+  billShowCustomer: boolean;
+  billShowTable: boolean;
+  billShowServedBy: boolean;
+  /** Print each item's GST rate; the server only does so on bills that charge GST. */
+  billShowItemGst: boolean;
   /** Whether a change to a sent item prints a slip to the kitchen: staff choose, or always / never. */
   kotEditPrint: "ask" | "always" | "never";
   /** Hold orders: Hold saves the cart for every device, and dishes can be held back from the kitchen. */
@@ -122,6 +139,29 @@ export interface SettingsData {
   sacCode: string;
   /** Zomato's GSTIN in the restaurant's state, for GSTR-1 Table 14. Empty when not known. */
   zomatoGstin: string;
+  /** Up to 4 letters or digits before the financial year in invoice numbers; empty for none. */
+  invoicePrefix: string;
+  /** How a bill total is rounded: to the rupee, to 50 paise, or not at all. */
+  roundOff: RoundOff;
+  /** Service charge on dine-in bills, in basis points (1000 = 10%); 0 for none. */
+  serviceChargeBp: number;
+  /** Packaging charge on takeaway and delivery bills, in paise; 0 for none. */
+  packagingChargePaise: number;
+  serviceChargeLabel: string;
+  packagingChargeLabel: string;
+  /** Add each item's packaging amount to the packaging charge. */
+  packagingPerItem: boolean;
+  /** An open order turns amber, then red, on the order board after this many minutes. */
+  orderWarnMinutes: number;
+  orderLateMinutes: number;
+  /** Kitchen slips still print while the Kitchen Display is on. */
+  kotPrintWithKds: boolean;
+  /** The payment methods the counter takes; at least one. */
+  paymentModes: Array<"cash" | "card" | "upi">;
+  /** QR guest orders go to the table's bill and the kitchen without staff review. */
+  qrAutoAccept: boolean;
+  /** The hour (0-6) the business day starts. */
+  dayStartHour: number;
 }
 
 export interface Customer {
@@ -187,11 +227,17 @@ export interface OrderItem {
   kotId: string | null;
   /** Set on an item inside a combo: the combo's own line. */
   parentItemId?: string | null;
+  addonOfItemId?: string | null;
   /** Held back from the kitchen until staff fire it (pending items only; a combo's line holds its items). */
   held?: boolean;
 }
 
 export interface Order {
+  notes?: string;
+  guestCount?: number | null;
+  soldById?: string | null;
+  soldByName?: string | null;
+  summaryRevision?: number;
   captainId?: string | null;
   captainName?: string | null;
   priceTier: PriceTier;
@@ -245,9 +291,28 @@ export interface KotWithContext {
   splitLabel: string | null;
   items: Array<{
     id: string;
+    addonOfItemId?: string | null;
+    addonOfItemName?: string | null;
     name: string;
     qty: number;
     note: string | null;
     status: "pending" | "sent" | "cancelled";
   }>;
 }
+
+/** UI contract until the add-on backend lands. Money is always integer paise. */
+export interface AddonOption { id: string; productId: string; variantId: string | null; name: string; unavailable?: boolean }
+export interface AddonGroup { id: string; name: string; minPicks: number; maxPicks: number; isActive: boolean; options: AddonOption[]; productIds: string[] }
+export interface PricedAddonOption extends AddonOption { pricePaise: number; isVeg?: boolean }
+export interface AddonPickerGroup { id: string; name: string; minPicks: number; maxPicks: number; isActive?: boolean; options: PricedAddonOption[] }
+export interface AddonSnapshot { name: string; pricePaise: number; productId?: string; variantId?: string | null }
+export type GuestMenu = Omit<import("@masalapos/domain").GuestMenu, "products"> & {
+  products: Array<import("@masalapos/domain").GuestMenu["products"][number] & { addonGroups?: AddonPickerGroup[]; addonOnly?: boolean }>;
+};
+export type GuestSubmission = Omit<import("@masalapos/domain").GuestSubmission, "items"> & {
+  items: Array<import("@masalapos/domain").GuestSubmission["items"][number] & { addonPicks?: string[] }>;
+};
+export type GuestReceipt = Omit<import("@masalapos/domain").GuestReceipt, "items"> & {
+  items: Array<import("@masalapos/domain").GuestReceipt["items"][number] & { addons?: AddonSnapshot[] }>;
+};
+export type GuestRequest = Omit<import("@masalapos/domain").GuestRequest, "items"> & { items: GuestReceipt["items"] };

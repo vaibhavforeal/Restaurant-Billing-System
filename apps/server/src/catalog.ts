@@ -12,6 +12,7 @@ import { menuPhotoUrl, validateMenuPhoto } from "./menu-photo.js";
 import { z } from "zod";
 import { registerCatalogTransfer } from "./catalog-transfer.js";
 import { comboGroups, comboGroupsByCombo, saveComboGroups } from "./combos.js";
+import { saveProductAddonGroups } from "./addon-groups.js";
 
 interface CategoryRow {
   id: string;
@@ -28,6 +29,7 @@ interface ProductRow {
   ac_price_paise: number | null;
   takeaway_price_paise: number | null;
   zomato_price_paise: number | null;
+  packaging_paise: number;
   gst_rate: number | null;
   is_veg: number;
   kot_station_id: string | null;
@@ -36,6 +38,7 @@ interface ProductRow {
   is_sold_out: number;
   photo_hash: string | null;
   kind: "item" | "combo";
+  addon_only: number;
 }
 
 interface VariantRow {
@@ -46,6 +49,7 @@ interface VariantRow {
   ac_price_paise: number | null;
   takeaway_price_paise: number | null;
   zomato_price_paise: number | null;
+  packaging_paise: number | null;
   is_active: number;
 }
 
@@ -63,10 +67,11 @@ const toVariant = (r: VariantRow) => ({
   acPricePaise: r.ac_price_paise,
   takeawayPricePaise: r.takeaway_price_paise,
   zomatoPricePaise: r.zomato_price_paise,
+  packagingPaise: r.packaging_paise,
   isActive: r.is_active === 1,
 });
 
-const toProduct = (r: ProductRow, variants: VariantRow[], combo: ComboGroup[] = []) => ({
+const toProduct = (r: ProductRow, variants: VariantRow[], combo: ComboGroup[] = [], addonGroupIds: string[] = []) => ({
   id: r.id,
   kind: r.kind,
   ...(r.kind === "combo" ? { combo } : {}),
@@ -76,6 +81,7 @@ const toProduct = (r: ProductRow, variants: VariantRow[], combo: ComboGroup[] = 
   acPricePaise: r.ac_price_paise,
   takeawayPricePaise: r.takeaway_price_paise,
   zomatoPricePaise: r.zomato_price_paise,
+  packagingPaise: r.packaging_paise,
   gstRate: r.gst_rate,
   isVeg: r.is_veg === 1,
   kotStationId: r.kot_station_id,
@@ -85,6 +91,8 @@ const toProduct = (r: ProductRow, variants: VariantRow[], combo: ComboGroup[] = 
   isSoldOut: r.is_sold_out === 1,
   photoVersion: r.photo_hash,
   photoUrl: menuPhotoUrl(r.id, r.photo_hash),
+  addonOnly: r.addon_only === 1,
+  addonGroupIds,
 });
 
 export function registerCatalog(app: FastifyInstance): void {
@@ -121,11 +129,14 @@ export function registerCatalog(app: FastifyInstance): void {
     return { category: toCategory(getCategory(id)!) };
   });
 
-  const productColumns = "ac_price_paise, takeaway_price_paise, zomato_price_paise, id, category_id, name, price_paise, gst_rate, is_veg, kot_station_id, is_active, description, is_sold_out, photo_hash, kind";
+  const productColumns = "ac_price_paise, takeaway_price_paise, zomato_price_paise, packaging_paise, id, category_id, name, price_paise, gst_rate, is_veg, kot_station_id, is_active, description, is_sold_out, photo_hash, kind, addon_only";
   const getProduct = (id: string) =>
     app.db.prepare(`SELECT ${productColumns} FROM products WHERE id = ?`).get(id) as ProductRow | undefined;
   const getVariant = (id: string) =>
     app.db.prepare("SELECT * FROM variants WHERE id = ?").get(id) as VariantRow | undefined;
+  const groupIdsFor = (productId: string) =>
+    (app.db.prepare("SELECT group_id FROM product_addon_groups WHERE product_id = ? ORDER BY sort_order").all(productId) as Array<{ group_id: string }>).map((r) => r.group_id);
+  const productJson = (id: string) => toProduct(getProduct(id)!, variantsFor(id), comboGroups(app.db, id), groupIdsFor(id));
   const variantsFor = (productId: string) =>
     app.db.prepare("SELECT * FROM variants WHERE product_id = ? ORDER BY name").all(productId) as VariantRow[];
 
@@ -147,8 +158,11 @@ export function registerCatalog(app: FastifyInstance): void {
       byProduct.set(v.product_id, list);
     }
     const combos = comboGroupsByCombo(app.db);
-    const { gst_rate: defaultGstRate } = app.db.prepare("SELECT gst_rate FROM settings WHERE id = 1").get() as { gst_rate: number };
-    return { products: products.map((p) => toProduct(p, byProduct.get(p.id) ?? [], combos.get(p.id))), defaultGstRate };
+    const settings = app.db.prepare("SELECT gst_rate, packaging_per_item FROM settings WHERE id = 1").get() as { gst_rate: number; packaging_per_item: number };
+    const links = app.db.prepare("SELECT product_id, group_id FROM product_addon_groups ORDER BY product_id, sort_order").all() as Array<{ product_id: string; group_id: string }>;
+    const groupIds = new Map<string, string[]>();
+    for (const link of links) groupIds.set(link.product_id, [...groupIds.get(link.product_id) ?? [], link.group_id]);
+    return { products: products.map((p) => toProduct(p, byProduct.get(p.id) ?? [], combos.get(p.id), groupIds.get(p.id))), defaultGstRate: settings.gst_rate, packagingPerItem: settings.packaging_per_item === 1 };
   });
 
   app.post("/api/products", { preHandler: manage }, async (req, reply) => {
@@ -159,19 +173,20 @@ export function registerCatalog(app: FastifyInstance): void {
     const write = app.db.transaction(() => {
       app.db
         .prepare(
-          "INSERT INTO products (id, category_id, name, price_paise, gst_rate, is_veg, kot_station_id, created_at, description, is_sold_out, photo_data, photo_hash, ac_price_paise, takeaway_price_paise, zomato_price_paise, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO products (id, category_id, name, price_paise, gst_rate, is_veg, kot_station_id, created_at, description, is_sold_out, photo_data, photo_hash, ac_price_paise, takeaway_price_paise, zomato_price_paise, kind, packaging_paise, addon_only) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .run(id, body.categoryId, body.name, body.pricePaise, body.gstRate, body.isVeg ? 1 : 0, body.kotStationId, Date.now(), body.description, body.isSoldOut ? 1 : 0, photo?.data ?? null, photo?.hash ?? null, body.acPricePaise ?? null, body.takeawayPricePaise ?? null, body.zomatoPricePaise ?? null, body.kind);
+        .run(id, body.categoryId, body.name, body.pricePaise, body.gstRate, body.isVeg ? 1 : 0, body.kotStationId, Date.now(), body.description, body.isSoldOut ? 1 : 0, photo?.data ?? null, photo?.hash ?? null, body.acPricePaise ?? null, body.takeawayPricePaise ?? null, body.zomatoPricePaise ?? null, body.kind, body.packagingPaise, body.addonOnly ? 1 : 0);
       if (body.combo) saveComboGroups(app.db, id, body.combo);
+      if (body.addonGroupIds.length) saveProductAddonGroups(app.db, id, body.addonGroupIds);
       for (const v of body.variants) {
         app.db
-          .prepare("INSERT INTO variants (id, product_id, name, price_paise, ac_price_paise, takeaway_price_paise, zomato_price_paise) VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .run(uuidv7(), id, v.name, v.pricePaise, v.acPricePaise ?? null, v.takeawayPricePaise ?? null, v.zomatoPricePaise ?? null);
+          .prepare("INSERT INTO variants (id, product_id, name, price_paise, ac_price_paise, takeaway_price_paise, zomato_price_paise, packaging_paise) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(uuidv7(), id, v.name, v.pricePaise, v.acPricePaise ?? null, v.takeawayPricePaise ?? null, v.zomatoPricePaise ?? null, v.packagingPaise ?? null);
       }
     });
     write();
     changed();
-    return reply.status(201).send({ product: toProduct(getProduct(id)!, variantsFor(id), comboGroups(app.db, id)) });
+    return reply.status(201).send({ product: productJson(id) });
   });
 
   app.patch("/api/products/:id", { preHandler: manage }, async (req) => {
@@ -183,15 +198,21 @@ export function registerCatalog(app: FastifyInstance): void {
     checkRefs(body.categoryId, body.kotStationId);
     if (row.kind === "combo" && body.kotStationId) throw httpError(400, "A combo's items go to their own kitchen stations");
     if (row.kind === "item" && body.combo) throw httpError(400, "Only a combo has slots");
+    if (row.kind === "combo" && body.addonOnly) throw httpError(400, "A combo cannot be an add-on");
+    if (row.kind === "combo" && body.addonGroupIds?.length) throw httpError(400, "A combo has no add-ons");
+    const addonOnly = body.addonOnly ?? row.addon_only === 1;
+    if (addonOnly && (body.addonGroupIds ?? groupIdsFor(id)).length) throw httpError(400, "An add-on has no add-ons of its own");
     // undefined = unchanged, null = clear the station
     const station = body.kotStationId === undefined ? row.kot_station_id : body.kotStationId;
     app.db.transaction(() => {
       if (body.combo) saveComboGroups(app.db, id, body.combo);
+      if (body.addonGroupIds) saveProductAddonGroups(app.db, id, body.addonGroupIds);
+      app.db.prepare("UPDATE products SET addon_only = ? WHERE id = ?").run(addonOnly ? 1 : 0, id);
       app.db
         .prepare(
           `UPDATE products SET category_id = ?, name = ?, price_paise = ?, gst_rate = ?, is_veg = ?, kot_station_id = ?, is_active = ?,
             description = ?, is_sold_out = ?, photo_data = CASE WHEN ? THEN ? ELSE photo_data END,
-            photo_hash = CASE WHEN ? THEN ? ELSE photo_hash END, ac_price_paise = ?, takeaway_price_paise = ?, zomato_price_paise = ? WHERE id = ?`,
+            photo_hash = CASE WHEN ? THEN ? ELSE photo_hash END, ac_price_paise = ?, takeaway_price_paise = ?, zomato_price_paise = ?, packaging_paise = ? WHERE id = ?`,
         )
         .run(
           body.categoryId ?? row.category_id,
@@ -208,11 +229,12 @@ export function registerCatalog(app: FastifyInstance): void {
           body.acPricePaise === undefined ? row.ac_price_paise : body.acPricePaise,
           body.takeawayPricePaise === undefined ? row.takeaway_price_paise : body.takeawayPricePaise,
           body.zomatoPricePaise === undefined ? row.zomato_price_paise : body.zomatoPricePaise,
+          body.packagingPaise ?? row.packaging_paise,
           id,
         );
     })();
     changed();
-    return { product: toProduct(getProduct(id)!, variantsFor(id), comboGroups(app.db, id)) };
+    return { product: productJson(id) };
   });
 
   app.get("/api/products/:id/photo", { preHandler: read }, async (req, reply) => {
@@ -244,8 +266,8 @@ export function registerCatalog(app: FastifyInstance): void {
     const body = VariantCreate.parse(req.body);
     const vid = uuidv7();
     app.db
-      .prepare("INSERT INTO variants (id, product_id, name, price_paise, ac_price_paise, takeaway_price_paise, zomato_price_paise) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(vid, id, body.name, body.pricePaise, body.acPricePaise ?? null, body.takeawayPricePaise ?? null, body.zomatoPricePaise ?? null);
+      .prepare("INSERT INTO variants (id, product_id, name, price_paise, ac_price_paise, takeaway_price_paise, zomato_price_paise, packaging_paise) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(vid, id, body.name, body.pricePaise, body.acPricePaise ?? null, body.takeawayPricePaise ?? null, body.zomatoPricePaise ?? null, body.packagingPaise ?? null);
     changed();
     return reply.status(201).send({ variant: toVariant(getVariant(vid)!) });
   });
@@ -256,8 +278,8 @@ export function registerCatalog(app: FastifyInstance): void {
     const row = getVariant(id);
     if (!row) throw httpError(404, "variant not found");
     app.db
-      .prepare("UPDATE variants SET name = ?, price_paise = ?, is_active = ?, ac_price_paise = ?, takeaway_price_paise = ?, zomato_price_paise = ? WHERE id = ?")
-      .run(body.name ?? row.name, body.pricePaise ?? row.price_paise, (body.isActive ?? row.is_active === 1) ? 1 : 0, body.acPricePaise === undefined ? row.ac_price_paise : body.acPricePaise, body.takeawayPricePaise === undefined ? row.takeaway_price_paise : body.takeawayPricePaise, body.zomatoPricePaise === undefined ? row.zomato_price_paise : body.zomatoPricePaise, id);
+      .prepare("UPDATE variants SET name = ?, price_paise = ?, is_active = ?, ac_price_paise = ?, takeaway_price_paise = ?, zomato_price_paise = ?, packaging_paise = ? WHERE id = ?")
+      .run(body.name ?? row.name, body.pricePaise ?? row.price_paise, (body.isActive ?? row.is_active === 1) ? 1 : 0, body.acPricePaise === undefined ? row.ac_price_paise : body.acPricePaise, body.takeawayPricePaise === undefined ? row.takeaway_price_paise : body.takeawayPricePaise, body.zomatoPricePaise === undefined ? row.zomato_price_paise : body.zomatoPricePaise, body.packagingPaise === undefined ? row.packaging_paise : body.packagingPaise, id);
     changed();
     return { variant: toVariant(getVariant(id)!) };
   });

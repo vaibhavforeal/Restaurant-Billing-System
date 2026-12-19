@@ -41,8 +41,10 @@ when the bill is issued. Payment and receipt printing do not deduct stock again.
 
 ## Receipts and existing orders
 
-Choose a **Receipt printer** before confirming payment to queue the paid receipt
-there. The selection is remembered by this browser. For browser printing, choose
+The paid receipt is queued on this device's bill printer, which an administrator
+sets under **Settings → Devices** (open the device). To use another printer for one bill, or
+none, choose it under **Bill options → Receipt printer** before confirming
+payment; the next order goes back to the device's printer. For browser printing, choose
 **View receipt**, then **Print / save PDF**. Paid bills remain available in
 **Bills** for history and reprints.
 
@@ -66,7 +68,7 @@ starting another.
 A dish can also be held back from the kitchen with its **Hold** button: checkout
 asks "Send 1 held item to the kitchen and continue?" and fires it first, or leaves
 the order untouched if you answer No. Hold and the dish Hold buttons appear only
-while **Settings → Restaurant profile → Hold orders** is on (it is on by default).
+while **Settings → Bill settings → Hold orders** is on (it is on by default).
 
 Waiters use the same **Takeaway** button with their ordinary order-entry and
 kitchen-send permissions; they cannot issue or settle bills. Dine-in orders

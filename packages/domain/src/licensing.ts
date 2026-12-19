@@ -61,10 +61,6 @@ export interface LicenseStatus {
   /** Whether this build talks to the licensing service, so it can activate with a Customer ID and Order ID and check for renewals. */
   onlineActivation: boolean;
 }
-export interface LicensedDevice {
-  id: string; name: string; createdAt: number; current: boolean; allowed: boolean;
-  lastSeenAt: number | null; version: number;
-}
 export interface LicensePreview {
   previewKey: string; alreadyInstalled: boolean; currentPlan: Plan | null;
   plan: Plan; revision: number; maxDevices: number; features: LicenseStatus["features"]; modules: ModuleMap;
@@ -73,7 +69,7 @@ export interface LicensePreview {
 }
 export interface LicenseEvent {
   id: number; occurredAt: number; actorName: string;
-  kind: "license_activated" | "device_registered" | "device_renamed" | "device_removed";
+  kind: "license_activated";
   summary: string; revision: number | null; deviceId: string | null;
 }
 export interface LicenseHistory { events: LicenseEvent[]; nextBefore: number | null }

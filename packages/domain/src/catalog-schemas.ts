@@ -7,6 +7,8 @@ export const GST_RATES = [0, 5, 12, 18, 28] as const;
 const GstRate = z.number().refine((r) => (GST_RATES as readonly number[]).includes(r), "invalid GST rate");
 /** A bill cannot pass ₹1 crore (calculateBill), so neither can one unit of an item. */
 const Paise = z.number().int().min(0).max(1_000_000_000);
+/** Packaging per unit on takeaway and delivery bills: ₹0–₹1,000. */
+const Packaging = z.number().int().min(0).max(100_000);
 const Name = z.string().trim().min(1);
 const Photo = z.string().max(550_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/, "Choose a JPEG photo").nullable();
 
@@ -29,6 +31,8 @@ export const VariantCreate = z.object({
   acPricePaise: Paise.nullable().optional(),
   takeawayPricePaise: Paise.nullable().optional(),
   zomatoPricePaise: Paise.nullable().optional(),
+  /** null uses the product's packaging; 0 is none. */
+  packagingPaise: Packaging.nullable().optional(),
 });
 export type VariantCreateInput = z.infer<typeof VariantCreate>;
 
@@ -38,6 +42,7 @@ export const VariantUpdate = z.object({
   acPricePaise: Paise.nullable().optional(),
   takeawayPricePaise: Paise.nullable().optional(),
   zomatoPricePaise: Paise.nullable().optional(),
+  packagingPaise: Packaging.nullable().optional(),
   isActive: z.boolean().optional(),
 });
 export type VariantUpdateInput = z.infer<typeof VariantUpdate>;
@@ -49,6 +54,7 @@ export const ProductCreate = z.object({
   acPricePaise: Paise.nullable().optional(),
   takeawayPricePaise: Paise.nullable().optional(),
   zomatoPricePaise: Paise.nullable().optional(),
+  packagingPaise: Packaging.default(0),
   /** null follows the restaurant default rate. */
   gstRate: GstRate.nullable().default(null),
   isVeg: z.boolean().default(true),
@@ -60,7 +66,14 @@ export const ProductCreate = z.object({
   /** A combo is sold as one line and holds the items in its slots; it has no variants or kitchen station of its own. */
   kind: z.enum(["item", "combo"]).default("item"),
   combo: ComboDefinition.optional(),
+  /** Hidden from the menu; picked only under a dish. */
+  addonOnly: z.boolean().default(false),
+  /** The add-on groups offered with this dish, in order. */
+  addonGroupIds: z.array(z.string().min(1)).max(20).default([]),
 }).superRefine((p, ctx) => {
+  if (p.kind === "combo" && p.addonOnly) ctx.addIssue({ code: "custom", path: ["addonOnly"], message: "A combo cannot be an add-on" });
+  if (p.kind === "combo" && p.addonGroupIds.length) ctx.addIssue({ code: "custom", path: ["addonGroupIds"], message: "A combo has no add-ons" });
+  if (p.addonOnly && p.addonGroupIds.length) ctx.addIssue({ code: "custom", path: ["addonGroupIds"], message: "An add-on has no add-ons of its own" });
   if (p.kind === "combo" && !p.combo) ctx.addIssue({ code: "custom", path: ["combo"], message: "Add at least one slot to the combo" });
   if (p.kind === "combo" && p.variants.length) ctx.addIssue({ code: "custom", path: ["variants"], message: "A combo has no variants" });
   if (p.kind === "combo" && p.kotStationId) ctx.addIssue({ code: "custom", path: ["kotStationId"], message: "A combo's items go to their own kitchen stations" });
@@ -75,6 +88,7 @@ export const ProductUpdate = z.object({
   acPricePaise: Paise.nullable().optional(),
   takeawayPricePaise: Paise.nullable().optional(),
   zomatoPricePaise: Paise.nullable().optional(),
+  packagingPaise: Packaging.optional(),
   gstRate: GstRate.nullable().optional(),
   isVeg: z.boolean().optional(),
   kotStationId: z.string().min(1).nullable().optional(),
@@ -84,5 +98,8 @@ export const ProductUpdate = z.object({
   photo: Photo.optional(),
   /** Replaces a combo's slots. */
   combo: ComboDefinition.optional(),
+  addonOnly: z.boolean().optional(),
+  /** Replaces the dish's add-on groups, in order. */
+  addonGroupIds: z.array(z.string().min(1)).max(20).optional(),
 });
 export type ProductUpdateInput = z.infer<typeof ProductUpdate>;

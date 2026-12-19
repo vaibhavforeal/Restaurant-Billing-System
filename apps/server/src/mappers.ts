@@ -3,6 +3,11 @@ import { orderTableLabel } from "./table-label.js";
 import { currentTier, spendableBalance } from "./loyalty.js";
 
 export interface OrderRow {
+  order_notes?: string;
+  guest_count?: number | null;
+  sold_by_id?: string | null;
+  sold_by_name?: string | null;
+  summary_revision?: number;
   captain_id?: string | null;
   captain_name?: string | null;
   id: string;
@@ -42,6 +47,8 @@ export interface OrderItemRow {
   cancelled_by: string | null;
   /** Set on an item inside a combo: the combo's own line. */
   parent_item_id: string | null;
+  /** Set on an add-on line: the dish it was picked under. */
+  addon_of_item_id: string | null;
   /** 1 while a pending item is held back from the kitchen (a combo's line carries it for its items). */
   held: number;
 }
@@ -71,6 +78,7 @@ function orderItemJson(r: OrderItemRow) {
     cancelReason: r.cancel_reason,
     kotId: r.kot_id,
     parentItemId: r.parent_item_id,
+    addonOfItemId: r.addon_of_item_id ?? null,
     held: r.held === 1,
   };
 }
@@ -92,7 +100,15 @@ export function kotWithContextJson(
   order: OrderRow,
   tableName: string | null,
   items: OrderItemRow[],
+  db?: Database,
 ) {
+  // An add-on names its dish, which may be on another station's ticket.
+  const dishName = (id: string | null) => {
+    if (!id) return null;
+    const local = items.find((i) => i.id === id);
+    if (local) return local.name_snapshot;
+    return (db?.prepare("SELECT name_snapshot FROM order_items WHERE id = ?").get(id) as { name_snapshot: string } | undefined)?.name_snapshot ?? null;
+  };
   return {
     ...kotJson(kot),
     orderType: order.type,
@@ -100,7 +116,8 @@ export function kotWithContextJson(
     zomatoOrderId: order.zomato_order_id ?? null,
     tableName,
     splitLabel: order.split_label,
-    items: items.map((i) => ({ id: i.id, name: i.name_snapshot, qty: i.qty, note: i.note, status: i.status })),
+    items: items.map((i) => ({ id: i.id, name: i.name_snapshot, qty: i.qty, note: i.note, status: i.status,
+      addonOfItemId: i.addon_of_item_id ?? null, addonOfItemName: dishName(i.addon_of_item_id ?? null) })),
   };
 }
 
@@ -167,6 +184,11 @@ export function loadOrderJson(db: Database, orderId: string) {
     customer: row.customer_id ? customerJson(db, row.customer_id) : null,
     status: row.status,
     openedBy: row.opened_by,
+    notes: row.order_notes ?? "",
+    guestCount: row.guest_count ?? null,
+    soldById: row.sold_by_id ?? row.opened_by,
+    soldByName: row.sold_by_name ?? (db.prepare("SELECT name FROM users WHERE id = ?").get(row.opened_by) as { name: string } | undefined)?.name ?? null,
+    summaryRevision: row.summary_revision ?? 0,
     openedAt: row.opened_at,
     closedAt: row.closed_at,
     items: items.map(orderItemJson),

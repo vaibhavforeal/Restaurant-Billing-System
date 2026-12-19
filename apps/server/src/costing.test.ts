@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { localDateKey, uuidv7, type OperationalReport, type StockItem, type StockMove, type StockCostChange } from "@masalapos/domain";
-import { freshApp, setupAdmin, auth, createUser } from "./test-helpers.js";
+import { freshApp, setupTradingAdmin, auth, createTradingUser } from "./test-helpers.js";
 
 describe("stock costing", () => {
   let app: FastifyInstance; let token: string;
-  beforeEach(async () => { app = freshApp(); ({ token } = await setupAdmin(app)); });
+  beforeEach(async () => { app = freshApp(); ({ token } = await setupTradingAdmin(app)); });
   afterEach(async () => { await app.close(); app.db.close(); });
   const request = (method: "GET" | "POST" | "PATCH" | "PUT", url: string, payload?: object, as = token) =>
     app.inject({ method, url, headers: auth(as), ...(payload ? { payload } : {}) });
@@ -79,7 +79,7 @@ describe("stock costing", () => {
     const item = await stock();
     expect((await unitCost(item.id, 30_000_000)).statusCode).toBe(201);
     expect((await purchase(item.id, { costPaise: 340_000 })).statusCode).toBe(201);
-    const { token: cashier } = await createUser(app, token, { name: "Ravi", pin: "4321", role: "cashier" });
+    const { token: cashier } = await createTradingUser(app, token, { name: "Ravi", pin: "4321", role: "cashier" });
     const denied = await unitCost(item.id, 1_000, {}, cashier);
     expect(denied.statusCode).toBe(403);
     expect(denied.json().permission).toBe("costs.read");
@@ -146,7 +146,7 @@ describe("stock costing", () => {
 
   it("refuses a priced purchase from a stock manager without cost access", async () => {
     const item = await stock();
-    const { id: managerId, token: manager } = await createUser(app, token, { name: "Ravi", pin: "4321", role: "cashier" });
+    const { id: managerId, token: manager } = await createTradingUser(app, token, { name: "Ravi", pin: "4321", role: "cashier" });
     // A cashier the admin let edit stock, without cost access.
     const granted = await request("PUT", `/api/users/${managerId}/permissions`, { overrides: { "stock.manage": true, "costs.read": false } });
     expect(granted.statusCode, granted.body).toBe(200);
@@ -181,7 +181,7 @@ describe("stock costing", () => {
       expect(res.statusCode).toBe(200);
     }
     type Dish = { productId: string; variantId: string | null; name: string; categoryName: string; costPaise: number | null; status: string; missing: string[]; prices: Array<{ tier: string; pricePaise: number; preGstPaise: number; costPercent: number | null; marginPaise: number | null }> };
-    const dishes = async (as = token) => (await request("GET", "/api/costing/dishes", undefined, as)).json() as { dishes: Dish[]; gstMode: "included" | "none" };
+    const dishes = async (as = token) => (await request("GET", "/api/costing/dishes", undefined, as)).json() as { dishes: Dish[]; gstMode: "included" | "exclusive" | "none" };
 
     it("values stock on hand", async () => {
       const paneer = await costed("Paneer", 10, 32_000_000);
@@ -269,6 +269,17 @@ describe("stock costing", () => {
       expect(body.dishes.every((d) => d.prices.every((x) => x.preGstPaise === x.pricePaise))).toBe(true);
     });
 
+    it("takes the menu price as the selling price when GST is added on the bill", async () => {
+      const paneer = await costed("Paneer", 10, 32_000_000);
+      const cat = await category();
+      const p = await product(cat, {});
+      await recipe(p.id, [{ stockItemId: paneer.id, qtyPerSale: 0.15 }]);
+      expect((await request("PUT", "/api/settings", { restaurantName: "Cafe", gstin: "29ABCDE1234F1Z5", gstMode: "exclusive" })).statusCode).toBe(200);
+      const body = await dishes();
+      expect(body.gstMode).toBe("exclusive");
+      expect(body.dishes[0]!.prices.every((x) => x.preGstPaise === x.pricePaise)).toBe(true);
+    });
+
     it("prices a blank Zomato tier at Takeaway and a Zomato price of zero at zero", async () => {
       const paneer = await costed("Paneer", 10, 32_000_000);
       const cat = await category();
@@ -326,7 +337,7 @@ describe("stock costing", () => {
     });
 
     it("refuses cashiers", async () => {
-      const { token: cashier } = await createUser(app, token, { name: "Ravi", pin: "4321", role: "cashier" });
+      const { token: cashier } = await createTradingUser(app, token, { name: "Ravi", pin: "4321", role: "cashier" });
       for (const url of ["/api/costing/stock", "/api/costing/dishes"]) {
         const res = await request("GET", url, undefined, cashier);
         expect(res.statusCode).toBe(403);
@@ -494,7 +505,7 @@ describe("stock costing", () => {
     it("rejects ranges over 366 days and refuses cashiers", async () => {
       expect((await profit("?from=2024-01-01&to=2025-01-02")).statusCode).toBe(400);
       expect((await profit("?from=2024-01-01&to=2024-12-31")).statusCode).toBe(200);
-      const { token: cashier } = await createUser(app, token, { name: "Ravi", pin: "4321", role: "cashier" });
+      const { token: cashier } = await createTradingUser(app, token, { name: "Ravi", pin: "4321", role: "cashier" });
       const res = await profit(undefined, cashier);
       expect(res.statusCode).toBe(403);
       expect(res.json().permission).toBe("costs.read");
@@ -530,7 +541,7 @@ describe("stock costing", () => {
       });
 
       it("is for admins with Dish costing, like the profit report", async () => {
-        const { token: cashier } = await createUser(app, token, { name: "Ravi", pin: "4321", role: "cashier" });
+        const { token: cashier } = await createTradingUser(app, token, { name: "Ravi", pin: "4321", role: "cashier" });
         const res = await engineering(cashier);
         expect(res.statusCode).toBe(403);
         expect(res.json().permission).toBe("costs.read");

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { localDateKey, uuidv7, type OperationalReport, appendStockMove } from "@masalapos/domain";
-import { freshAppWithFakeSink, setupAdmin, createUser, auth, enableIntegration } from "./test-helpers.js";
+import { freshAppWithFakeSink, setupTradingAdmin, createTradingUser, auth, enableIntegration } from "./test-helpers.js";
 
 describe("operational reports", () => {
   let app: FastifyInstance, token: string, categoryId: string, productId: string;
@@ -27,7 +27,7 @@ describe("operational reports", () => {
     return bill;
   }
   beforeEach(async () => {
-    ({ app } = freshAppWithFakeSink()); ({ token } = await setupAdmin(app)); enableIntegration(app, "kds");
+    ({ app } = freshAppWithFakeSink()); ({ token } = await setupTradingAdmin(app)); enableIntegration(app, "kds");
     categoryId = (await post("/api/categories", { name: "Meals" })).category.id;
     productId = (await post("/api/products", { name: "Meal", categoryId, pricePaise: 10001, gstRate: 5, kotStationId: null })).product.id;
   });
@@ -62,7 +62,7 @@ describe("operational reports", () => {
   });
 
   it("attributes split receipts to the settling cashier and payment date, independently of bill issuer", async () => {
-    const cashier = await createUser(app, token, { name: "Counter 2", role: "cashier", pin: "2345" });
+    const cashier = await createTradingUser(app, token, { name: "Counter 2", role: "cashier", pin: "2345" });
     const bill = await issue((await order()).id);
     app.db.prepare("UPDATE bills SET created_at = ? WHERE id = ?").run(at(26), bill.id);
     await post(`/api/bills/${bill.id}/settle`, { clientRef: uuidv7(), payments: [{ mode: "cash", amountPaise: 5000 }, { mode: "upi", amountPaise: bill.totalPaise - 5000 }] }, cashier.token);
@@ -73,6 +73,32 @@ describe("operational reports", () => {
     // Money received stays on its payment date even if the bill is later void; refunds subtract on their own date.
     app.db.prepare("UPDATE bills SET status = 'void' WHERE id = ?").run(bill.id);
     expect((await report("cashiers")).tables[0]!.rows).toEqual(table.rows);
+  });
+
+  it("shows the service and packaging charges on the order type report", async () => {
+    app.db.prepare("UPDATE settings SET packaging_charge_paise = 2000").run();
+    const bill = await issue((await order()).id);
+    const result = (await report("order-types")).tables[0]!;
+    expect(result.columns.map((c) => c.key)).toContain("charges");
+    expect(result.rows.map((r) => [r.orderType, r.charges])).toEqual([["Takeaway", 2000]]);
+    expect(result.totals).toMatchObject({ charges: 2000, total: bill.totalPaise });
+  });
+
+  it("subtracts only the packaging a credit note credited, not the whole bill charge", async () => {
+    app.db.prepare("UPDATE settings SET packaging_charge_paise = 500, packaging_per_item = 1").run();
+    await request("PATCH", `/api/products/${productId}`, { packagingPaise: 1000 });
+    const bill = await issue((await order([{ productId, qty: 2 }])).id);
+    expect(bill.charges).toMatchObject([{ kind: "packaging", amountPaise: 2500 }]);
+    await post(`/api/bills/${bill.id}/settle`, { clientRef: uuidv7(), payments: [{ mode: "cash", amountPaise: bill.totalPaise }] });
+    const orderItemId = (app.db.prepare("SELECT order_item_id AS id FROM bill_report_lines WHERE bill_id = ?").get(bill.id) as { id: string }).id;
+    const lines = [{ orderItemId, qty: 1 }];
+    const { preview } = await post(`/api/bills/${bill.id}/credit-preview`, { kind: "refund", lines });
+    expect(preview.charges).toMatchObject([{ kind: "packaging", amountPaise: 1000 }]);
+    await post(`/api/bills/${bill.id}/refund`, { clientRef: uuidv7(), reason: "Cancelled", lines, refunds: [{ mode: "cash", amountPaise: preview.totals.totalPaise }] });
+    app.db.exec("DROP TRIGGER IF EXISTS credit_notes_no_update");
+    app.db.prepare("UPDATE credit_notes SET created_at = ? WHERE bill_id = ?").run(at(28), bill.id);
+    const result = (await report("order-types")).tables[0]!;
+    expect(result.totals).toMatchObject({ charges: 2500 - 1000, total: bill.totalPaise - preview.totals.totalPaise });
   });
 
   it("shows all local hours and respects inclusive dates and midnight boundaries", async () => {
@@ -138,9 +164,9 @@ describe("operational reports", () => {
   });
 
   it("validates every report date range and role and returns usable empty results", async () => {
-    const waiter = await createUser(app, token, { name: "Waiter", role: "waiter", pin: "2345" });
-    const kitchen = await createUser(app, token, { name: "Cook", role: "kitchen", pin: "3456" });
-    const cashier = await createUser(app, token, { name: "Cashier", role: "cashier", pin: "4567" });
+    const waiter = await createTradingUser(app, token, { name: "Waiter", role: "waiter", pin: "2345" });
+    const kitchen = await createTradingUser(app, token, { name: "Cook", role: "kitchen", pin: "3456" });
+    const cashier = await createTradingUser(app, token, { name: "Cashier", role: "cashier", pin: "4567" });
     for (const kind of ["items", "cashiers", "hourly", "kots", "cancellations", "stock", "credit-notes"]) {
       for (const user of [waiter, kitchen]) expect((await request("GET", `/api/reports/operations/${kind}`, undefined, user.token)).statusCode).toBe(403);
       expect((await request("GET", `/api/reports/operations/${kind}`, undefined, cashier.token)).statusCode).toBe(200);

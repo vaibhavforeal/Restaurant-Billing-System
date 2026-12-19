@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { CUSTOM_REPORT_SOURCES, uuidv7, type CustomReportConfigInput, type OperationalReport } from "@masalapos/domain";
-import { freshApp, setupAdmin, createUser, auth } from "./test-helpers.js";
+import { freshApp, setupTradingAdmin, createTradingUser, auth } from "./test-helpers.js";
 
 describe("custom reports", () => {
   let app: FastifyInstance, token: string, adminId: string, cashier: string, productId: string;
@@ -27,8 +27,8 @@ describe("custom reports", () => {
     return (res.json().report as OperationalReport).tables[0]!;
   }
   beforeEach(async () => {
-    app = freshApp(); ({ token, user: { id: adminId } } = await setupAdmin(app));
-    ({ token: cashier } = await createUser(app, token, { name: "Ravi", pin: "5678", role: "cashier" }));
+    app = freshApp(); ({ token, user: { id: adminId } } = await setupTradingAdmin(app));
+    ({ token: cashier } = await createTradingUser(app, token, { name: "Ravi", pin: "5678", role: "cashier" }));
     const { category } = await post("/api/categories", { name: "Mains" });
     ({ product: { id: productId } } = await post("/api/products", { categoryId: category.id, name: "Paneer", pricePaise: 20000, gstRate: 5, kotStationId: null }));
   });
@@ -39,6 +39,14 @@ describe("custom reports", () => {
     expect(t.columns.map((c) => [c.key, c.label, c.format])).toEqual([["billNo", "Bill no.", undefined], ["date", "Date", undefined], ["total", "Bill value", "money"]]);
     expect(t.rows.map((r) => [r.billNo, r.date])).toEqual([[first.billNo, "2026-09-27"], [second.billNo, "2026-09-28"]]);
     expect(t.totals).toEqual({ billNo: "Total", total: Number(t.rows[0]!.total) + Number(t.rows[1]!.total) });
+  });
+
+  it("reports the service and packaging charges on a bill", async () => {
+    app.db.prepare("UPDATE settings SET packaging_charge_paise = 2000").run();
+    await bill(27, 13, 1);
+    const t = await table({ source: "bills", columns: [{ field: "charges" }, { field: "total" }] });
+    expect(t.columns.map((c) => [c.key, c.format])).toEqual([["charges", "money"], ["total", "money"]]);
+    expect(t.rows.map((r) => r.charges)).toEqual([2000]);
   });
 
   it("groups by a dimension, summing measures, and keeps the date range per source", async () => {

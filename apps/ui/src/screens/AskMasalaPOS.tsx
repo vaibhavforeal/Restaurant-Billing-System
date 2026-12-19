@@ -52,7 +52,7 @@ export function AskMasalaPOS({ setup = false }: { setup?: boolean }) {
   </section>;
   return <section className="ask-masalapos" aria-label="Ask MasalaPOS">
     <div className="page-header"><h3>Ask MasalaPOS</h3></div>
-    <p className="ask-intro">Ask about sales in plain English. Answers come only from this restaurant's figures; nothing here is saved.</p>
+    <p className="ask-intro">Answers use this restaurant’s sales data. Chats aren’t saved.</p>
     <div className="ask-examples">{EXAMPLES.map((example) =>
       <button key={example} type="button" className="ask-example" disabled={busy} onClick={() => void ask(example)}>{example}</button>)}</div>
     <form className="ask-form" onSubmit={(e) => { e.preventDefault(); void ask(question); }}>
@@ -70,8 +70,7 @@ export function AskMasalaPOS({ setup = false }: { setup?: boolean }) {
 }
 
 /**
- * Reports: a slim "Ask AI" tab on the right edge that slides Ask MasalaPOS in as a side panel over the open report, so questions can be
- * asked while looking at the figures. Closing only hides it: the conversation stays until Reports is left.
+ * The Reports header opens the assistant panel. Closing keeps the conversation until Reports is left.
  */
 export function AskSidePanel({ setup }: { setup: boolean }) {
   const [open, setOpen] = useState(false);
@@ -84,7 +83,7 @@ export function AskSidePanel({ setup }: { setup: boolean }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
   return <>
-    <button type="button" className="ask-side-tab" aria-expanded={open} aria-controls="ask-panel" onClick={() => setOpen(true)} title="Ask MasalaPOS about these figures">
+    <button type="button" className="ask-side-tab" aria-expanded={open} aria-controls="ask-panel" onClick={() => setOpen(!open)} title="Ask MasalaPOS about these figures">
       <Icon name="sparkle" size={16} /><span>Ask AI</span>
     </button>
     <aside id="ask-panel" ref={panel} className="ask-panel" hidden={!open} aria-label="Ask MasalaPOS panel">

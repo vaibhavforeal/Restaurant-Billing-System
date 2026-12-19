@@ -4,7 +4,7 @@ import { priorRequest } from "./client-ref.js";
 import { httpError } from "./http-error.js";
 import { kotWithContextJson, loadOrderJson, type KotRow, type OrderItemRow, type OrderRow } from "./mappers.js";
 import { printStationSlip } from "./print/station-slip.js";
-import { tableChangeSlip } from "./print/templates.js";
+import { tableChangeSlip } from "@masalapos/print";
 import { assertTableNotReserved } from "./reservation-rules.js";
 import { orderTableLabel } from "./table-label.js";
 
@@ -172,6 +172,6 @@ function broadcastTickets(app: FastifyInstance, orderId: string, tableLabel: str
   const kots = app.db.prepare("SELECT * FROM kots WHERE order_id = ? ORDER BY created_at").all(orderId) as KotRow[];
   for (const kot of kots) {
     const items = app.db.prepare("SELECT * FROM order_items WHERE kot_id = ? ORDER BY id").all(kot.id) as OrderItemRow[];
-    app.broadcast("kot.updated", { kot: kotWithContextJson(kot, row, tableLabel, items) });
+    app.broadcast("kot.updated", { kot: kotWithContextJson(kot, row, tableLabel, items, app.db) });
   }
 }
