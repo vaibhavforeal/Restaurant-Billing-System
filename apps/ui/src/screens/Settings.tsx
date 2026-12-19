@@ -1,4 +1,3 @@
-import { ActivityAlertSettings } from "./ActivityAlertSettings";
 import { AiSuggestionSettings } from "./AiSuggestionSettings";
 import { BillSettings } from "./BillSettings";
 import { TableSettings } from "./TableSettings";
@@ -178,7 +177,6 @@ export function Settings({ section }: { section?: SettingsSectionId | undefined 
             {profileStatus === "error" && profileError}
           </div>
         </div>
-        <ActivityAlertSettings />
       </div>}
 
       {active === "devices" && <DevicesSettings initialTab={devicesTab} />}

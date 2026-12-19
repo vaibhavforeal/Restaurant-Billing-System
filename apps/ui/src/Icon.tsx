@@ -14,6 +14,7 @@ const paths = {
   inventory: "m3 7 9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4m-9 4v10M7.5 5 17 9",
   kitchen: "M7 16v5h10v-5M7 16h10V11a4 4 0 0 0 1-8 4 4 0 0 0-3 1 4 4 0 0 0-6 0 4 4 0 1 0-2 7v5Z",
   catalog: "M4 3v5a3 3 0 0 0 6 0V3M7 3v18M18 3c-3 3-3 8 0 8h2M20 3v18",
+  offers: "M3 4h8l10 10-7 7L3 10V4Zm4 3h.01",
   users: "M15 21v-3a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v3M9 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm8-7a3.5 3.5 0 0 1 0 7m1 4a4 4 0 0 1 3 4v3",
   settings: "m9 3-1 3-3 1-2 3 2 2-1 3 2 3 3-1 3 2 3-2 3 1 2-3-1-3 2-2-2-3-3-1-1-3H9Zm3 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z",
   logout: "M9 4H4v16h5m5-13 5 5-5 5M9 12h11",
@@ -47,11 +48,9 @@ export type IconName = keyof typeof paths;
 export function Icon({ name, size = 20, style }: { name: IconName; size?: number; style?: CSSProperties }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={style}><path d={paths[name]} /></svg>;
 }
-export function Brand({ tagline = false }: { tagline?: boolean }) {
-  return <div className={`brand${tagline ? " brand-with-tagline" : ""}`}>
+export function Brand() {
+  return <div className="brand">
     <span className="brand-mark" aria-hidden="true"><Icon name="catalog" size={22} /></span>
-    <span className="brand-copy"><span className="brand-name"><span className="brand-masala">Masala</span>POS</span>
-      {tagline && <span className="brand-tagline">A little masala. A lot of business.</span>}
-    </span>
+    <span className="brand-copy"><span className="brand-name"><span className="brand-masala">Masala</span>POS</span></span>
   </div>;
 }

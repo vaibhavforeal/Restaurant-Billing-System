@@ -3,7 +3,7 @@ import { openDb } from "../db.js";
 import { migrate } from "../migrate.js";
 import { MIGRATIONS } from "./index.js";
 
-describe("migration 66: device join codes", () => {
+describe("migration 67: device join codes", () => {
   const fresh = () => {
     const db = openDb(":memory:");
     migrate(db, MIGRATIONS);
@@ -16,7 +16,7 @@ describe("migration 66: device join codes", () => {
 
   it("holds a code for a new device and one that replaces a device", () => {
     const db = fresh();
-    expect(db.pragma("user_version", { simple: true })).toBeGreaterThanOrEqual(66);
+    expect(db.pragma("user_version", { simple: true })).toBeGreaterThanOrEqual(67);
     insert(db, { id: "c1", hash: "x" });
     insert(db, { id: "c2", hash: "y", replaces: "d1" });
     expect(db.prepare("SELECT id, used_at FROM device_join_codes ORDER BY id").all()).toEqual([{ id: "c1", used_at: null }, { id: "c2", used_at: null }]);

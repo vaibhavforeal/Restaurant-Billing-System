@@ -3,21 +3,21 @@ import { openDb } from "../db.js";
 import { migrate } from "../migrate.js";
 import { MIGRATIONS } from "./index.js";
 
-function before65() {
+function before66() {
   const db = openDb(":memory:");
-  migrate(db, MIGRATIONS.filter((m) => m.version < 65));
+  migrate(db, MIGRATIONS.filter((m) => m.version < 66));
   return db;
 }
-type Db = ReturnType<typeof before65>;
+type Db = ReturnType<typeof before66>;
 const licensed = (db: Db, id: string, createdAt: number, extra: { revokedAt?: number; lastSeenAt?: number; version?: number } = {}) =>
   db.prepare("INSERT INTO licensed_devices (id, credential_hash, name, created_at, revoked_at, last_seen_at, version) VALUES (?, ?, ?, ?, ?, ?, ?)")
     .run(id, `hash-${id}`, `Device ${id}`, createdAt, extra.revokedAt ?? null, extra.lastSeenAt ?? null, extra.version ?? 1);
 
-describe("migration 65: devices", () => {
+describe("migration 66: devices", () => {
   it("creates empty devices and device_events tables and drops licensed_devices", () => {
-    const db = before65();
+    const db = before66();
     migrate(db, MIGRATIONS);
-    expect(db.pragma("user_version", { simple: true })).toBeGreaterThanOrEqual(65);
+    expect(db.pragma("user_version", { simple: true })).toBeGreaterThanOrEqual(66);
     expect(db.prepare("SELECT count(*) AS n FROM devices").get()).toEqual({ n: 0 });
     expect(db.prepare("SELECT count(*) AS n FROM device_events").get()).toEqual({ n: 0 });
     expect(db.prepare("SELECT name FROM sqlite_master WHERE name IN ('licensed_devices','idx_licensed_devices_active')").all()).toEqual([]);
@@ -25,7 +25,7 @@ describe("migration 65: devices", () => {
   });
 
   it("carries licensed devices across as counters and marks the oldest active one as main", () => {
-    const db = before65();
+    const db = before66();
     licensed(db, "A", 100, { revokedAt: 500 });
     licensed(db, "B", 200, { lastSeenAt: 900, version: 3 });
     licensed(db, "C", 300);
@@ -43,7 +43,7 @@ describe("migration 65: devices", () => {
   });
 
   it("marks no main when every licensed device was revoked", () => {
-    const db = before65();
+    const db = before66();
     licensed(db, "A", 100, { revokedAt: 500 });
     licensed(db, "B", 200, { revokedAt: 600 });
     migrate(db, MIGRATIONS);
@@ -53,7 +53,7 @@ describe("migration 65: devices", () => {
   });
 
   it("moves device events out of license_events", () => {
-    const db = before65();
+    const db = before66();
     const event = db.prepare("INSERT INTO license_events (occurred_at, actor_name, kind, summary, revision, device_id) VALUES (?, ?, ?, ?, ?, ?)");
     event.run(10, "Asha", "license_activated", "Pro license applied.", 1, null);
     event.run(20, "Asha", "device_registered", "Registered Counter.", null, "B");
@@ -73,7 +73,7 @@ describe("migration 65: devices", () => {
   });
 
   it("allows one main counter and only the three kinds", () => {
-    const db = before65();
+    const db = before66();
     migrate(db, MIGRATIONS);
     const add = (id: string, kind: string, isMain: number) => () =>
       db.prepare("INSERT INTO devices (id, kind, name, credential_hash, is_main, created_at) VALUES (?, ?, ?, ?, ?, 1)").run(id, kind, id, `hash-${id}`, isMain);
@@ -81,6 +81,22 @@ describe("migration 65: devices", () => {
     expect(add("two", "kitchen", 1)).toThrow();
     expect(add("three", "captain", 0)).not.toThrow();
     expect(add("four", "tablet", 0)).toThrow();
+    db.close();
+  });
+});
+
+describe("upgrading devices preview databases", () => {
+  it.each([65, 66])("keeps registered devices and adds cash custody from v%i", (version) => {
+    const db = openDb(":memory:");
+    migrate(db, MIGRATIONS.filter(m => m.version < 65));
+    licensed(db, "counter", 1);
+    const preview = MIGRATIONS.filter(m => m.version === 66 || (version === 66 && m.version === 67))
+      .map(m => ({ ...m, version: m.version - 1 }));
+    migrate(db, preview);
+    migrate(db, MIGRATIONS);
+    expect(db.prepare("SELECT id FROM devices").all()).toEqual([{ id: "counter" }]);
+    expect(db.prepare("SELECT id FROM drawers").all()).toEqual([{ id: "main" }]);
+    expect(db.prepare("SELECT id FROM device_join_codes").all()).toEqual([]);
     db.close();
   });
 });

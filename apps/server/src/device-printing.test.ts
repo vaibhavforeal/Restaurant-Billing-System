@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { uuidv7 } from "@masalapos/domain";
-import { ADMIN_LOGIN, SETUP, auth, freshAppWithFakeSink, joinDevice } from "./test-helpers.js";
+import { ADMIN_LOGIN, SETUP, auth, freshAppWithFakeSink, joinDevice, openTestDrawer } from "./test-helpers.js";
 
 const A = "a".repeat(64), B = "b".repeat(64);
 type Headers = Record<string, string>;
@@ -15,7 +15,9 @@ describe("printing from a device", () => {
   let main: Headers, two: Headers;
   beforeEach(async () => {
     ({ app } = freshAppWithFakeSink());
-    mainToken = (await app.inject({ method: "POST", url: "/api/setup", payload: SETUP, headers: { "x-masalapos-device": A } })).json().token;
+    const admin = (await app.inject({ method: "POST", url: "/api/setup", payload: SETUP, headers: { "x-masalapos-device": A } })).json();
+    mainToken = admin.token;
+    openTestDrawer(app, admin.user.id);
     main = { ...auth(mainToken), "x-masalapos-device": A };
     await joinDevice(app, main, B, { kind: "counter", name: "Two" });
     const signedIn = await app.inject({ method: "POST", url: "/api/login", payload: ADMIN_LOGIN, headers: { "x-masalapos-device": B } });
@@ -53,6 +55,21 @@ describe("printing from a device", () => {
     return app.inject({ method: "POST", url: `/api/orders/${id}/bill`, headers, payload: await billRequest(headers, id, extra) });
   };
   const receiptJobs = () => app.printQueue.jobs().filter((j) => j.kind === "receipt");
+
+  it("queues one receipt on the device printer even when checkout is retried", async () => {
+    const id = await order(two);
+    const preview = await app.inject({ method: "POST", url: `/api/orders/${id}/bill-preview`, headers: two, payload: { discountPaise: 0 } });
+    const { previewKey, totalPaise } = preview.json().preview;
+    const payload = { clientRef: uuidv7(), previewKey, settlement: {
+      clientRef: uuidv7(), payments: [{ mode: "upi", amountPaise: totalPaise }],
+    } };
+    const checkout = () => app.inject({ method: "POST", url: `/api/orders/${id}/checkout`, headers: two, payload });
+    const paid = await checkout();
+    expect(paid.statusCode, paid.body).toBe(201);
+    expect(paid.json()).toMatchObject({ bill: { status: "paid" }, job: { printerId: front } });
+    expect((await checkout()).statusCode).toBe(200);
+    expect(receiptJobs()).toHaveLength(1);
+  });
 
   describe("issuing a bill", () => {
     it("field absent: the bill prints on the device's printer", async () => {

@@ -173,10 +173,10 @@ export function LicenseSettings() {
           setMessage("Activation request downloaded.");
         }, false); }}>Download activation request</button>
         {online && status.plan && <><h3>Use a different Order ID</h3>
-          <p className="license-help">For example when a trial becomes a paid order. The new order must belong to the same customer.</p>{enrollForm}</>}
+          <p className="license-help">The new order must belong to the same customer.</p>{enrollForm}</>}
       </details>
       <div className="license-section"><h3>Import or renew a license</h3>
-        <p className="license-help">Choose a file or paste the signed license from your provider. Preview checks its signature and shows the changes before you apply it.</p>
+        <p className="license-help">Preview the signed license from your provider before applying it.</p>
         <label>License file<input aria-label="License file" type="file" accept=".txt,.lic,text/plain" disabled={busy} onChange={(e) => { readFile(e.target.files?.[0]); e.target.value = ""; }} /></label>
         <form onSubmit={(e) => { e.preventDefault(); void run(async () => {
           setPreview(null); setPreview(await apiFetch<LicensePreview>("/api/license/preview", { method: "POST", body: JSON.stringify({ license }) }));

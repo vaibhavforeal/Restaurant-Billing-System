@@ -1,3 +1,4 @@
+import { cashCustody } from "./cash-custody.js";
 import type { Migration } from "../migrate.js";
 
 /**
@@ -10,9 +11,14 @@ import type { Migration } from "../migrate.js";
  *   events only. The `license_events` CHECK still lists the old device kinds; nothing writes them any more.
  */
 export const devices: Migration = {
-  version: 65,
+  version: 66,
   name: "devices",
   up(db) {
+    // Preview builds used v65 for devices and v66 for join codes before cash custody landed.
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='devices'").get()) {
+      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='drawers'").get()) cashCustody.up(db);
+      return;
+    }
     db.exec(`
       CREATE TABLE devices (
         id TEXT PRIMARY KEY,
