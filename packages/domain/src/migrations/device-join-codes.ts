@@ -1,3 +1,4 @@
+import { devices } from "./devices.js";
 import { cashCustody } from "./cash-custody.js";
 import type { Migration } from "../migrate.js";
 
@@ -15,6 +16,8 @@ export const deviceJoinCodes: Migration = {
       if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='drawers'").get()) cashCustody.up(db);
       return;
     }
+    // The bar preview used v66 instead of the device registry. Install it before join codes.
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bar_tabs'").get()) devices.up(db);
     db.exec(`
       CREATE TABLE device_join_codes (
         id TEXT PRIMARY KEY,

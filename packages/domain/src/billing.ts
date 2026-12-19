@@ -80,6 +80,7 @@ export interface BillTotals {
   offerDiscountPaise?: number;
 }
 export interface ReceiptSnapshot {
+  barTaxes?: Array<{ lineId: string; name: string; rateBp: number; amountPaise: number }>;
   /** Missing on older bills, which continue to use the Classic layout. */
   receiptStyle?: ReceiptStyle;
   /** Absent on bills issued before UPI configuration was supported. */
@@ -112,7 +113,7 @@ export interface ReceiptSnapshot {
   /** Who served the order, frozen whenever the order has a known staff name; the Bill settings toggle decides whether it prints. */
   servedBy?: string;
   /** `contents`: what one combo held, e.g. ["Veg Burger", "2 x Coke"]. `addon`: picked under the dish above it. */
-  items: Array<{ name: string; pricePaise: number; qty: number; gstRate: number; contents?: string[]; addon?: boolean }>;
+  items: Array<{ orderItemId?: string; name: string; pricePaise: number; qty: number; gstRate: number; contents?: string[]; addon?: boolean }>;
   /** The offers that took money off this bill, by name; absent when none applied. */
   offers?: Array<{ name: string; discountPaise: number }>;
   /** The cafe app's order token; absent on Windows POS bills. */

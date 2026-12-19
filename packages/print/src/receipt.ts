@@ -173,6 +173,7 @@ export function receiptSlip(bill: Bill, paperWidth: 58 | 80, profile: PrintProfi
     pair(`CGST ${t.gstRate / 2}% on ${money(t.taxablePaise)}`, money(t.cgstPaise));
     pair(`SGST ${t.gstRate / 2}% on ${money(t.taxablePaise)}`, money(t.sgstPaise));
   }
+  for (const tax of bill.receipt.barTaxes ?? []) pair(clean(tax.name) + " " + tax.rateBp / 100 + "%", money(tax.amountPaise));
   if (bill.roundingPaise) pair("Round off", money(bill.roundingPaise));
   rule().bold(true).size(1, 2);
   pair("TOTAL Rs.", money(bill.totalPaise));
@@ -263,6 +264,7 @@ export function receiptHtml(bill: Bill): string {
     ${zomatoGst ? `<tr><td colspan="2" class="tax-note">GST paid by Zomato (section 9(5))</td></tr>` : ""}
     ${addedGst(bill).map((t) => `<tr class="tax"><td>CGST ${t.gstRate / 2}% on ${money(t.taxablePaise)}</td><td class="amount">₹${money(t.cgstPaise)}</td></tr>
     <tr class="tax"><td>SGST ${t.gstRate / 2}% on ${money(t.taxablePaise)}</td><td class="amount">₹${money(t.sgstPaise)}</td></tr>`).join("")}
+    ${(r.barTaxes ?? []).map(t => `<tr class="tax"><td>${e(t.name)} ${t.rateBp / 100}%</td><td class="amount">₹${money(t.amountPaise)}</td></tr>`).join("")}
     ${bill.roundingPaise ? `<tr><td>Round off</td><td class="amount">₹${money(bill.roundingPaise)}</td></tr>` : ""}
     <tr class="grand-total"><td>TOTAL</td><td class="amount">₹${money(bill.totalPaise)}</td></tr>
     ${taxes.length ? `<tr><td colspan="2" class="tax-note">Includes GST</td></tr>` + taxes.map((t) => `<tr class="taxable"><td>Taxable @ ${t.gstRate}%</td><td class="amount">₹${money(t.taxablePaise)}</td></tr>

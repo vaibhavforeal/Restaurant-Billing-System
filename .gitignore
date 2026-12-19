@@ -10,6 +10,7 @@ build/
 gate-*.png
 .masalapos/
 data/
+bar-data/
 # Static sales copy only. Keep runtime data ignored.
 !website/src/data/
 website/src/data/*

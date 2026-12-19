@@ -1,3 +1,4 @@
+import { attachedBarLines, barAmounts, recordBilledDrinks } from "./bar-billing.js";
 import { tradingShift } from "./cash-custody.js";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -72,7 +73,8 @@ function priceOrder(db: Database, orderId: string, discount: BillDiscount, actor
   const active = order.items.filter((item) => item.status !== "cancelled");
   // A combo's items are ₹0 lines under it: the bill shows the combo, with what it held.
   const items = active.filter((item) => !item.parentItemId);
-  if (!items.length) throw httpError(409, "Add items before billing");
+  const drinks = attachedBarLines(db, orderId);
+  if (!items.length && !drinks.length) throw httpError(409, "Add items before billing");
   const contents = (combo: (typeof items)[number]) => active.filter((item) => item.parentItemId === combo.id)
     .map((item) => item.qty > combo.qty ? `${item.qty / combo.qty} x ${item.name}` : item.name);
   const unsent = db.prepare("SELECT oi.id FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE oi.order_id = ? AND oi.status = 'pending' AND p.kot_station_id IS NOT NULL LIMIT 1").get(orderId);
@@ -89,10 +91,10 @@ function priceOrder(db: Database, orderId: string, discount: BillDiscount, actor
   const customer = crmEnabled(db) ? order.customer : null;
   const loyalty = customerDiscounts(db, customer, items.reduce((sum, item) => sum + item.pricePaise * item.qty, 0) - offerPaise, discount, now);
   // Service applies to dine-in; packaging to takeaway and delivery parcels. Zomato orders get neither.
-  const serviceDue = orderType === "dine_in" && settings.serviceChargeBp > 0;
+  const serviceDue = items.length > 0 && orderType === "dine_in" && settings.serviceChargeBp > 0;
   const charges: ChargeInput[] = [];
   if (serviceDue && serviceCharge) charges.push({ kind: "service", label: settings.serviceChargeLabel, gstRate: settings.gstRate, bp: settings.serviceChargeBp });
-  if (orderType === "parcel" && (orderTypeKind === "takeaway" || orderTypeKind === "delivery")) {
+  if (items.length && orderType === "parcel" && (orderTypeKind === "takeaway" || orderTypeKind === "delivery")) {
     // The flat amount per bill plus, with "Charge packaging per item" on, each line's packaging; one charge line either way.
     const perItem = [...orderItemPackaging(db, orderId).values()].reduce((sum, paise) => sum + paise, 0);
     charges.push({ kind: "packaging", label: settings.packagingChargeLabel, gstRate: settings.gstRate, amountPaise: settings.packagingChargePaise + perItem });
@@ -101,12 +103,18 @@ function priceOrder(db: Database, orderId: string, discount: BillDiscount, actor
     const offerDiscountPaise = offers.lineDiscounts.get(item.id) ?? 0;
     return offerDiscountPaise > 0 ? { ...item, offerDiscountPaise } : item;
   });
-  try { totals = calculateBill(priced, discount.manualPaise + loyalty.customerDiscountPaise + loyalty.pointsValuePaise, mode, settings.roundOff, charges); }
+  try { totals = calculateBill(priced.length ? priced : [{ pricePaise: 0, qty: 1, gstRate: 0 }], discount.manualPaise + loyalty.customerDiscountPaise + loyalty.pointsValuePaise, mode, settings.roundOff, charges); }
   catch (err) { throw httpError(400, err instanceof Error ? err.message.replace("Discount exceeds subtotal", "The discounts are more than the bill") : "Invalid bill"); }
   // The limit is on what staff choose to give; slab discounts are set by an admin and points were earned.
   const limit = effectiveDiscountCap(db, actor);
   if (limit !== null && !actor.approvedBy && discount.manualPaise * 100 > totals.subtotalPaise * limit) throw httpError(403, `Your discount limit is ${limit}%; an admin PIN is needed for more`, "discount_cap");
   const earned = customer && loyalty.enabled ? pointsEarned(totals.totalPaise, loyalty.pointsPer100, customer.tier?.earnMultiplier ?? 1) : 0;
+  for (const line of drinks) {
+    const { net, gross } = barAmounts(line);
+    totals.subtotalPaise += net;
+    totals.totalPaise += gross;
+  }
+  if (totals.totalPaise > 1_000_000_000) throw httpError(400, "Bill exceeds supported amount");
   const { city, stateCode, pincode, showFssai, showCustomer, showTable, showServedBy, showItemGst, ...profile } = db.prepare("SELECT restaurant_name AS restaurantName, address, city, state_code AS stateCode, pincode, phone, gstin, fssai, receipt_footer AS receiptFooter, upi_id AS upiId, receipt_style AS receiptStyle, receipt_header AS receiptHeader, bill_show_fssai AS showFssai, bill_show_customer AS showCustomer, bill_show_table AS showTable, bill_show_served_by AS showServedBy, bill_show_item_gst AS showItemGst FROM settings WHERE id = 1").get() as
     Pick<ReceiptSnapshot, "restaurantName" | "address" | "gstin" | "fssai" | "receiptFooter" | "upiId" | "receiptStyle"> & { receiptHeader: string; phone: string; city: string; stateCode: string; pincode: string;
       showFssai: number; showCustomer: number; showTable: number; showServedBy: number; showItemGst: number };
@@ -123,7 +131,11 @@ function priceOrder(db: Database, orderId: string, discount: BillDiscount, actor
       return { name: item.name, qty: item.qty, pricePaise: item.pricePaise, gstRate: item.gstRate, ...(held.length ? { contents: held } : {}),
         ...(item.addonOfItemId ? { addon: true } : {}) };
     }), ...(offers.applied.length ? { offers: offers.applied.map(({ name, discountPaise }) => ({ name, discountPaise })) } : {}), ...receiptExtra };
-  return { items, totals, receipt, offers, loyalty: { ...loyalty, customerId: customer?.id ?? null, pointsEarned: earned } };
+  if (drinks.length) {
+    receipt.barTaxes = drinks.map(line => ({ lineId: line.id, name: line.tax_name, rateBp: line.tax_bp, amountPaise: barAmounts(line).tax }));
+    receipt.items.push(...drinks.map(line => ({ orderItemId: line.id, name: line.name, qty: line.qty, pricePaise: line.price, gstRate: 0 })));
+  }
+  return { items, drinks, totals, receipt, offers, loyalty: { ...loyalty, customerId: customer?.id ?? null, pointsEarned: earned } };
 }
 
 const NO_OFFERS: OfferResult = { lineDiscounts: new Map(), applied: [], removed: [] };
@@ -211,7 +223,7 @@ export function issueBill(db: Database, orderId: string, opts: {
   now?: number;
 }): { billId: string; changedStockIds: string[] } {
   const now = opts.now ?? Date.now();
-  const { totals, receipt, loyalty, offers } = priceOrder(db, orderId, { manualPaise: opts.discountPaise, redeemPoints: opts.redeemPoints ?? 0, removedOfferIds: opts.removedOfferIds ?? [] }, { id: opts.actorId, role: opts.role, approvedBy: opts.approvedBy ?? null }, opts.gstMode, opts.receiptExtra, opts.buyer ?? null, opts.serviceCharge ?? true, now);
+  const { drinks, totals, receipt, loyalty, offers } = priceOrder(db, orderId, { manualPaise: opts.discountPaise, redeemPoints: opts.redeemPoints ?? 0, removedOfferIds: opts.removedOfferIds ?? [] }, { id: opts.actorId, role: opts.role, approvedBy: opts.approvedBy ?? null }, opts.gstMode, opts.receiptExtra, opts.buyer ?? null, opts.serviceCharge ?? true, now);
   const id = uuidv7();
   const billNo = nextSequence(db, "bill_no");
   const invoiceNo = nextInvoiceNo(db, readBillingSettings(db).invoicePrefix, now);
@@ -243,12 +255,13 @@ export function issueBill(db: Database, orderId: string, opts: {
   // (by value), so no item report line, and no charge, is left with a negative total.
   const charges = totals.charges ?? [];
   const chargeValues = charges.map((c) => c.taxablePaise + c.cgstPaise + c.sgstPaise);
-  const itemValue = totals.totalPaise - totals.roundingPaise - chargeValues.reduce((sum, n) => sum + n, 0);
+  const itemValue = totals.totalPaise - drinks.reduce((sum, line) => sum + barAmounts(line).gross, 0) - totals.roundingPaise - chargeValues.reduce((sum, n) => sum + n, 0);
   const itemRounding = itemValue === 0 ? 0 : Math.max(totals.roundingPaise, -itemValue);
   const chargeShare = charges.length ? totals.roundingPaise - itemRounding : 0;
   const chargeRounding = chargeShare !== 0 ? allocatePaise(chargeShare, chargeValues) : charges.map(() => 0);
   charges.forEach((c, i) => db.prepare("INSERT INTO bill_charges (bill_id, kind, label, percent_bp, gst_rate, amount_paise, taxable_paise, cgst_paise, sgst_paise, rounding_paise) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, c.kind, c.label, c.percentBp ?? null, c.gstRate, c.amountPaise, c.taxablePaise, c.cgstPaise, c.sgstPaise, chargeRounding[i]!));
   saveReportLines(db, id);
+  recordBilledDrinks(db, id, orderId, drinks);
   // All remaining pending items are stationless; deduct before changing status.
   const pending = db.prepare("SELECT id FROM order_items WHERE order_id = ? AND status = 'pending'").all(orderId) as { id: string }[];
   const changedStockIds = consumeStock(db, pending.map((item) => item.id), opts.actorId);
@@ -369,6 +382,7 @@ export function registerBilling(app: FastifyInstance): void {
         return { billId: existing.id, created: false, job: null, printError: null, linkedTables: [] as string[] };
       }
       refuseZomato(orderType(orderId));
+      if (!checkout && attachedBarLines(db, orderId).length) throw httpError(409, "Use checkout to settle this order and its linked bar tab together");
       if (db.prepare("SELECT id FROM bills WHERE order_id = ?").get(orderId)) throw httpError(409, "Order already billed; reload to view its bill");
       // One clock reading for the whole create: the key check and the bill itself see the same offers and slab date.
       const now = Date.now();

@@ -307,3 +307,7 @@ apps/
   ui/       React SPA served to the Electron window and LAN browsers
   desktop/  Thin Electron shell: supervises the server, opens the window
 ```
+
+### Bar billing backend
+
+Run `npm run dev:bar` for the independent bar server. Its default port is 4120 and its database and backups live in `bar-data/`. Override these with `MASALAPOS_BAR_PORT` and `MASALAPOS_BAR_DATA_DIR`. Use the existing setup and login APIs on the bar instance to create staff sessions. [Bar API and restaurant pairing](docs/operations/bar-backend.md)

@@ -25,8 +25,9 @@ const secretKey = process.env["MASALAPOS_SECRET_KEY"];
 delete process.env["MASALAPOS_SECRET_KEY"];
 
 const here = dirname(fileURLToPath(import.meta.url));
-const dataDir = resolve(process.env["MASALAPOS_DATA_DIR"] ?? "./data");
-const port = Number(process.env["MASALAPOS_PORT"] ?? 4100);
+const barMode = process.argv.includes("--bar");
+const dataDir = resolve(barMode ? process.env["MASALAPOS_BAR_DATA_DIR"] ?? "./bar-data" : process.env["MASALAPOS_DATA_DIR"] ?? "./data");
+const port = Number(barMode ? process.env["MASALAPOS_BAR_PORT"] ?? 4120 : process.env["MASALAPOS_PORT"] ?? 4100);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid MASALAPOS_PORT");
 mkdirSync(dataDir, { recursive: true });
 const release = await lockDataDirectory(dataDir);
@@ -55,7 +56,7 @@ try {
     warn: (message) => console.warn(message) });
   // The AI assistant keeps its switch and usage in the data folder; requests go to MasalaPOS's AI service (no key on this counter).
   const ai = demo ? undefined : { dataDir };
-  const app = buildServer({ db, backups, port, generation, demo, appVersion: version, ...(ai ? { ai } : {}), ...(cloudBackupProvider ? { cloudBackupProvider } : {}), ...(updateBridge ? { updateBridge } : {}), ...(demo ? { sinkSend: makeFakeSink().send } : {}), captainHttps: captainInfo, ...(licensing ? { licensing } : {}), instanceId: process.env["MASALAPOS_INSTANCE_ID"] ?? "standalone", logger: {
+  const app = buildServer({ db, barMode, barPairingKey: process.env["MASALAPOS_BAR_PAIRING_KEY"], restaurantUrl: process.env["MASALAPOS_RESTAURANT_URL"], backups, port, generation, demo, appVersion: version, ...(ai ? { ai } : {}), ...(cloudBackupProvider ? { cloudBackupProvider } : {}), ...(updateBridge ? { updateBridge } : {}), ...(demo ? { sinkSend: makeFakeSink().send } : {}), captainHttps: captainInfo, ...(licensing ? { licensing } : {}), instanceId: process.env["MASALAPOS_INSTANCE_ID"] ?? "standalone", logger: {
     serializers: { req: (req: { method: string; url: string }) => ({ method: req.method, url: redactUrl(req.url) }) },
   } });
   const daily = () => { try { backups.daily(); } catch (error) { app.log.error(error, "Daily backup failed; see Settings"); } };
@@ -67,7 +68,7 @@ try {
   let stopRenewals: (() => void) | undefined;
   app.addHook("onClose", async () => { clearInterval(timer); stopRenewals?.(); db?.close(); await release(); });
   const uiDist = process.env["MASALAPOS_UI_DIR"] ?? resolve(here, "../../ui/dist");
-  if (existsSync(uiDist)) {
+  if (!barMode && existsSync(uiDist)) {
     await app.register(fastifyStatic, { root: uiDist, wildcard: true, setHeaders: (response, filePath) => {
       if (filePath.endsWith("sw.js") || filePath.endsWith("index.html") || filePath.endsWith("manifest.webmanifest") || filePath.endsWith("version.json")) response.header("Cache-Control", "no-cache");
     } });
