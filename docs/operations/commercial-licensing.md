@@ -20,8 +20,9 @@ choices applied, set on the counter's page in the MasalaPOS Portal or with `--al
 The main PC's browser/Electron profile uses one slot. Other counter browsers,
 waiter phones, and kitchen displays each use a slot. Multiple tabs in one profile
 share a credential. Clearing browser storage, using another profile, or using a
-different URL origin requires registration again. An admin can remove the old
-registration. These are browser registrations, not hardware fingerprints.
+different URL origin makes the browser a stranger again: it shows the join screen.
+An admin gives it a **Replace** join code, which keeps the device's name and slot.
+Devices are browsers that joined, not hardware fingerprints.
 
 ## Cloud and offline boundary
 
@@ -107,7 +108,7 @@ implemented). Normal startup backs up existing databases before migration 008.
 
 ### Quick way: from the activation request
 
-Ask the restaurant for the file from **Settings > Plan and devices > Activation
+Ask the restaurant for the file from **Settings > Plan > Activation
 details > Download activation request**, then run:
 
 ```powershell
@@ -149,7 +150,7 @@ illustrative, and dates are Unix milliseconds:
 }
 ```
 
-Use the installation ID shown in Plan and devices. The helper resolves Basic to
+Use the installation ID shown in Settings > Plan. The helper resolves Basic to
 2 devices and Pro to 5, each with its plan's modules; add `--allow kds,qrOrdering` or
 `--deny reservations` to change the modules for this restaurant.
 Signed `maxDevices` and `features`
@@ -165,10 +166,19 @@ node --import tsx tools/issue-license.ts C:\secure\license-private.pem claims.js
 ```
 
 The helper refuses to overwrite an existing output. Import its contents into
-**Settings > Plan and devices** (also shown immediately after initial setup in a
-commercial build). Sign in as an administrator on each device and register it by
-name. Staff access and plan entitlement are both required; a Pro license never
-grants administrator permissions.
+**Settings > Plan** (also shown immediately after initial setup in a
+commercial build). The browser that runs first-time setup becomes the **Main
+counter** whether or not a licence is installed yet, and uses the first device
+slot. Every other device joins with a join code (see **Adding and replacing
+devices** below).
+Staff access and plan entitlement are both required; a Pro license never grants
+administrator permissions.
+
+A restaurant set up before the main counter existed, with no device in use, gets
+its main counter the next time an administrator signs in on the main PC itself.
+Signing in from another PC or a tablet never creates it. If the plan's devices are
+all in use by then, no main counter is added until a device is removed; a browser
+that already holds a slot becomes the main counter without using another one.
 
 Renewals, upgrades, and downgrades keep all identity fields and increase `revision`.
 The API permits retrying the same signed grant and rejects older grants. Store the
@@ -184,14 +194,14 @@ signature edits, invalid dates, and subscription/outlet transfers are refused.
 - If the hand-off fails (for example MasalaPOS is first opened by a different Windows user), the counter's setup still asks for the two IDs as before:
 - Counter fallback: setup starts by asking for the Customer ID and Order ID from MasalaPOS's setup card.
 - The counter checks a typo locally (each ID has a check character), then enrols with the service. It installs the order's licence, pre-fills the restaurant name, and registers the browser that set it up.
-- **No internet? Set up now and activate later** finishes setup without a licence. Plan and devices then shows an **Activate this counter** form for the same two IDs.
-- After setup, an admin can move the counter to another order of the same customer (a trial becoming paid) from **Activation details > Use a different Order ID**. Plan and devices shows both IDs for support calls.
+- **No internet? Set up now and activate later** finishes setup without a licence. Settings > Plan then shows an **Activate this counter** form for the same two IDs.
+- After setup, an admin can move the counter to another order of the same customer (a trial becoming paid) from **Activation details > Use a different Order ID**. Settings > Plan shows both IDs for support calls.
 - Renewals, module changes and staff adjustments made in the portal arrive with the hourly check, or at once with **Check for renewal**.
 - Setup activation is open only until the first user exists, and is throttled like wrong passwords.
 
 **Without internet: a licence file.**
 
-1. Open **Settings > Plan and devices**. Commercial builds show this screen
+1. Open **Settings > Plan**. Commercial builds show this screen
    automatically until the installation is activated and the current browser is
    registered. **Activation details > Download activation request** creates a
    JSON file containing installation identity, current subscription scope and
@@ -207,8 +217,8 @@ signature edits, invalid dates, and subscription/outlet transfers are refused.
    device list since preview, preview again. An unchanged retry after a lost
    response applies the license once. An already-installed file is identified in
    preview without creating another history entry.
-5. For initial activation, enter a **Device name** and **Register this device**.
-   Existing registrations survive renewals, so no new registration is required.
+5. Nothing more is needed on the main counter: the browser that ran setup is
+   already a device. Devices survive renewals.
 
 The activation request is an information handoff, not proof of purchase. In the portal, an order's **Activate a counter without internet** takes the file. That uses one of the order's seats and gives back the licence file. `tools/issue-license.ts` remains the emergency hand-issuing route; its claims JSON reader also accepts UTF-8 BOM files. There are no automatic trials: a trial is a 7-day trial order from the portal, entered at setup like any other. Builds made without `MASALAPOS_LICENSE_SERVICE_URL` never contact the service; see `apps/licensing-worker/README.md`.
 
@@ -218,25 +228,45 @@ shared across screens and refreshes on changes, focus and every 30 seconds;
 late responses cannot replace a newer status. The server remains authoritative
 when a status refresh fails.
 
+## Adding and replacing devices
+
+A browser that is not one of the restaurant's devices shows only **Enter join
+code**, on the POS, `/kitchen/` and `/captain/` alike, in every build. An
+administrator makes the code under **Settings > Devices > Add device**, for a new
+device or to replace an existing one. [Devices](devices.md) describes adding,
+replacing and removing devices, and re-joining the main counter.
+
+What matters for the licence:
+
+- A new-device code is refused when the plan's devices are all in use, both when
+  it is made and when it is entered.
+- Replacing a device keeps its place in the allowance, so it needs no free slot.
+- A code works once, for ten minutes. Wrong, used and expired codes get the same
+  answer, and one address can try ten codes a minute.
+
 ## Device management and local history
 
-Administrators can rename any registered device from **Plan and devices**.
-Renaming preserves its place in the allowance. **Last active** records use of a
-valid registration at most once a minute; it is not a live online/offline signal.
-Older registrations show **Not recorded** until used after upgrading.
+Administrators rename and remove devices under **Settings > Devices**. Renaming
+keeps a device's place in the allowance. Removing a device signs out its staff
+sessions and closes its WebSockets; a removed device needs a new join code and
+joins as a new device at the end of the list. The main counter cannot be removed.
+A change made against a list that is out of date is refused; the list reloads.
 
-Removing a device signs out its staff sessions and closes its WebSockets. Removing
-the current browser signs out the administrator too. Repeated removal is safe;
-if the device was renamed or registered again after the list loaded, the stale
-action is rejected. Refresh and review the list before retrying. A removed device
-must sign in and register again to use an available slot.
+The device list shows which devices are connected now, and when the others were
+last seen. A device past the plan's allowance is marked **Over limit**.
 
-**License and device history** shows successful activations, registrations,
-renames and removals, with the acting administrator and server time. It supports
-loading older entries. Exact retries and no-op renames do not create duplicate
-entries. History is local SQLite data included in database backups; it is not
-cloud audit storage or a tamper-proof log. Migration 013 preserves existing
-licenses and device priority. Changes before this upgrade are not backfilled.
+**Settings > Plan** lists successful licence activations, with the acting
+administrator and server time. It supports loading older entries, and an exact
+retry does not create a duplicate entry. Joins, renames, replacements, removals
+and settings changes are in the device history under **Settings > Devices** (the
+`device_events` table). Both histories are local SQLite data included in
+database backups; they are not cloud audit storage or a tamper-proof log.
+Migration 65 moves existing devices and their history across and keeps device
+priority.
+
+When the licence stops a device (expired, or over the limit), the recovery screen
+an administrator sees still lists the devices and allows renaming and removing
+them, so a slot can be freed.
 
 ## Expiry, downgrades, and recovery
 

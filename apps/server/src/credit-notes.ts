@@ -6,9 +6,10 @@ import { BillPrint, CreditPreview, RefundBill, VoidBill, creditFor, nextCreditNo
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { loadBill } from "./billing.js";
 import { httpError } from "./http-error.js";
+import { receiptPrinter } from "./print/target.js";
 import { loadOrderJson } from "./mappers.js";
 import { creditNoteHtml, creditNoteSlip, type CreditNoteView } from "./print/credit-note.js";
-import { readProfile } from "./print/profile.js";
+import { readProfile } from "@masalapos/print";
 
 interface MoneyRow { taxable_paise: number; cgst_paise: number; sgst_paise: number; rounding_paise: number; total_paise: number }
 const money = (r: MoneyRow): Money => ({ taxablePaise: r.taxable_paise, cgstPaise: r.cgst_paise, sgstPaise: r.sgst_paise, roundingPaise: r.rounding_paise, totalPaise: r.total_paise });
@@ -331,9 +332,7 @@ export function registerCreditNotes(app: FastifyInstance): void {
 
   app.post("/api/credit-notes/:id/print", { preHandler: app.requirePermission("bills.print") }, async (req, reply) => {
     const { note, bill } = loadCreditNote(db, (req.params as { id: string }).id);
-    const body = BillPrint.parse(req.body);
-    const p = db.prepare("SELECT * FROM printers WHERE id = ? AND is_active = 1").get(body.printerId) as
-      { id: string; name: string; kind: "network" | "windows" | "bluetooth"; connection: string; paper_width: 58 | 80; receipt_profile: string } | undefined;
+    const p = receiptPrinter(app, req.device, BillPrint.parse(req.body ?? {}).printerId);
     if (!p) throw httpError(400, "Choose an active receipt printer");
     const profile = readProfile(p.receipt_profile);
     const job = app.printQueue.enqueue(p, "credit_note", `CN-${note.cnNo}`, creditNoteSlip(note, bill, p.paper_width, profile), profile.copies);

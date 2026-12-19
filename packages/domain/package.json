@@ -10,6 +10,7 @@
     "./combos": "./src/combos.ts",
     "./addons": "./src/addons.ts",
     "./offers": "./src/offers.ts",
+    "./devices": "./src/devices.ts",
     "./billing": "./src/billing.ts",
     "./offers": "./src/offers.ts",
     "./gst": "./src/gst.ts",
@@ -36,7 +37,12 @@
     "./restaurant-profile": "./src/restaurant-profile.ts",
     "./gstin": "./src/gstin.ts",
     "./gst-returns": "./src/gst-returns/index.ts",
-    "./ai-wire": "./src/ai-wire.ts"
+    "./ai-wire": "./src/ai-wire.ts",
+    "./id": "./src/id.ts",
+    "./bill-print": "./src/bill-print.ts",
+    "./printer-schemas": "./src/printer-schemas.ts",
+    "./settings-schemas": "./src/settings-schemas.ts",
+    "./gstin-schema": "./src/gstin-schema.ts"
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3",

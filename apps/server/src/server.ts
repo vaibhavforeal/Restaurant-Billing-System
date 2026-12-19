@@ -54,6 +54,9 @@ import { realSend, type SinkSend } from "./print/sinks.js";
 import { PrintQueue } from "./print/queue.js";
 import { discoverWindowsPrinters, type PrinterDiscovery } from "./print/discovery.js";
 import { configureLicensing, registerLicensing, type LicensingOptions } from "./licensing.js";
+import { configureDevices } from "./devices.js";
+import { registerDeviceJoin } from "./device-join.js";
+import { registerDevices } from "./device-routes.js";
 import { registerSupport, type SupportOptions } from "./support.js";
 import { provideModuleAllowances, registerModules } from "./modules.js";
 import type { CaptainHttpsInfo } from "./captain-https.js";
@@ -132,11 +135,14 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     return reply.status(status).send({ error: message, ...(code ? { code } : {}) });
   });
 
+  configureDevices(app, opts.licensing?.now);
   configureLicensing(app, opts.licensing, opts.appVersion);
   provideModuleAllowances(app.db, () => app.licensing.status().modules);
   registerAuth(app, opts.demo ?? false);
-  registerWs(app, opts.authTimeoutMs);
+  registerWs(app, opts.authTimeoutMs, opts.licensing?.now);
   registerLicensing(app);
+  registerDeviceJoin(app, opts.port, opts.captainHttps, opts.licensing?.now);
+  registerDevices(app);
   registerSupport(app, {
     ...(opts.licensing?.serviceUrl && opts.licensing.installationSecret
       ? { serviceUrl: opts.licensing.serviceUrl, installationId: opts.licensing.installationId, installationSecret: opts.licensing.installationSecret } : {}),

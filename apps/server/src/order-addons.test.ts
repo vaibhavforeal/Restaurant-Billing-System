@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { calculateBill, uuidv7, type Bill } from "@masalapos/domain";
-import { receiptSlip } from "./print/receipt.js";
-import { renderBytes } from "./print/render-bytes.js";
 import { auth, freshAppWithFakeSink, setupTradingAdmin } from "./test-helpers.js";
+import { receiptSlip, renderBytes } from "@masalapos/print";
 
 type Item = { id: string; productId: string; name: string; qty: number; pricePaise: number; gstRate: number; status: string; kotId: string | null;
   parentItemId: string | null; addonOfItemId: string | null; held: boolean; note: string | null; cancelReason: string | null };

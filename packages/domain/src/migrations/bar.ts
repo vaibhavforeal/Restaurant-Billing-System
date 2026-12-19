@@ -1,9 +1,11 @@
 import type { Migration } from "../migrate.js";
 
 export const bar: Migration = {
-  version: 66,
+  version: 68,
   name: "bar-tabs",
   up(db) {
+    // The standalone preview created these tables together at version 66.
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bar_tabs'").get()) return;
     db.exec(`
       CREATE TABLE bar_products (
         id TEXT PRIMARY KEY REFERENCES stock_items(id), capacity INTEGER NOT NULL CHECK(capacity > 0),
