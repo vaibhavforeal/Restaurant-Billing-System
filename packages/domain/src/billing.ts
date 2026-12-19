@@ -113,6 +113,10 @@ export interface ReceiptSnapshot {
   items: Array<{ name: string; pricePaise: number; qty: number; gstRate: number; contents?: string[]; addon?: boolean }>;
   /** The offers that took money off this bill, by name; absent when none applied. */
   offers?: Array<{ name: string; discountPaise: number }>;
+  /** The cafe app's order token; absent on Windows POS bills. */
+  token?: number;
+  /** Where a cafe app delivery goes ("Flat 4, ring twice"); printed under the order line. Absent on Windows POS bills. */
+  deliveryNote?: string;
 }
 export interface ReceiptBuyer {
   gstin: string; name: string; address: string;
