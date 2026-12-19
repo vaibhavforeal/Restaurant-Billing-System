@@ -14,6 +14,15 @@ html[data-theme] {
   input[type="number"], .pos-money, .pos-totals, .stat-value, td, dd, .qty-stepper { font-variant-numeric: tabular-nums; }
   input[type="number"], .pos-money { text-align: right; }
   :focus-visible { outline: var(--focus-width) solid var(--pos-accent); outline-offset: var(--space-1); }
+  /* Keep focus rings clear of nearby labels and controls in dense rows. */
+  :where(button:not(.cart-item-name, .saved-item-note), input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea):not(:where([class~="boardui-root"] *)):focus-visible {
+    outline-offset: calc(-1 * var(--focus-width));
+  }
+  :where(.cart-item-name, .saved-item-note, input[type="checkbox"], input[type="radio"]):not(:where([class~="boardui-root"] *)):focus-visible {
+    outline-width: 2px;
+    outline-offset: 0;
+  }
+  button:not(:where([class~="boardui-root"] *)):focus-visible { outline-color: currentColor; }
   label, small, .muted { font-size: var(--text-secondary); }
   label { color: var(--ink); }
   h1, h2, h3, h4 { font-size: var(--text-heading); letter-spacing: normal; margin-bottom: var(--space-4); }
@@ -82,7 +91,9 @@ html[data-theme] {
   .pos-overflow-content { position: absolute; right: var(--space-0); top: 100%; z-index: 30; display: grid; min-width: var(--column-small); gap: var(--space-2); padding: var(--space-4); border: var(--border) solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
   .pos-segments { display: flex; gap: var(--space-2); }
   .pos-segments > button { flex: 1; min-height: var(--control-touch); }
-  .pos-segments > button[aria-pressed="true"], .category-rail button[aria-pressed="true"] { background: var(--pos-accent-soft); border-color: var(--pos-accent); color: var(--pos-accent); }
+  .pos-segments > button[aria-pressed="true"],
+  .category-rail button[aria-pressed="true"],
+  .category-editor li > button[aria-pressed="true"] { background: var(--pos-accent-soft); border-color: var(--pos-accent); color: var(--pos-accent); }
   .pos-field-label { display: block; margin-bottom: var(--space-2); font-size: var(--text-secondary); font-weight: 600; }
 
   /* Billing workspace: category rail + menu + cart, all in the viewport. */
@@ -107,16 +118,15 @@ html[data-theme] {
   .order-screen .menu-results { min-width: var(--space-0); padding: var(--space-2); }
   .order-screen .menu-grid { grid-template-columns: repeat(auto-fill, minmax(var(--tile-width), 1fr)); gap: var(--space-3); }
   .order-screen .menu-card { min-height: var(--tile-height); position: relative; padding: var(--space-4); border-radius: var(--radius); gap: var(--space-2); }
-  .order-screen .menu-card-top { position: absolute; right: var(--space-2); top: var(--space-2); margin: var(--space-0); gap: var(--space-2); }
+  .order-screen .menu-card-top { margin: var(--space-0); gap: var(--space-2); }
   .order-screen .veg-indicator { width: var(--space-3); height: var(--space-3); font-size: var(--space-0); padding: var(--space-0); border: 0; background: var(--pos-success); border-radius: var(--space-1); }
   .order-screen .veg-indicator.non-veg { background: var(--pos-warning); }
-  .order-screen .menu-card-name { font-size: var(--text-base); margin: var(--space-0); padding-right: var(--space-4); }
+  .order-screen .menu-card-name { font-size: var(--text-base); margin: var(--space-0); }
   .order-screen .menu-card-portion { font-size: var(--text-secondary); margin-top: var(--space-1); }
   .order-screen .menu-card-bottom { margin-top: auto; font-size: var(--text-base); font-variant-numeric: tabular-nums; }
   .order-screen .add-indicator { width: var(--icon); height: var(--icon); background: transparent; }
   .order-screen .menu-sold-out-label { font-size: var(--text-secondary); padding: var(--space-0) var(--space-2); }
   .order-screen .menu-popular-label { font-size: var(--text-secondary); padding: var(--space-0) var(--space-2); margin: var(--space-0); }
-  .order-screen :is(.menu-card.sold-out, .menu-card.popular) .menu-card-name { padding-top: var(--space-8); }
   .order-screen .order-cart { border-radius: var(--radius-panel); }
   .order-screen .cart-heading { min-height: var(--control); padding: var(--space-2) var(--space-4); }
   .order-screen .cart-heading h3 { font-size: var(--text-base); }
@@ -218,14 +228,12 @@ html[data-theme] {
   .dashboard-actions { gap: var(--space-4); }
   .dashboard-actions button { min-height: var(--control-touch); padding: var(--space-4) var(--space-6); }
   .kitchen-grid { gap: var(--space-4); }
-  .kitchen-ticket { padding: var(--space-6); border-radius: var(--radius-panel); }
+  .kitchen-ticket { padding: var(--space-4); border-radius: var(--radius-panel); }
   .kitchen-ticket button { min-height: var(--control-touch); }
   .ticket-header span { color: var(--pos-warning); background: var(--pos-warning-bg); }
   .catalog-layout { grid-template-columns: var(--column-small) minmax(0, 1fr); gap: var(--space-6); }
   .catalog-layout h2 { font-size: var(--text-heading); }
   .category-editor, .catalog-products { padding: var(--space-4); }
-  .catalog-availability > span { display: inline; margin: var(--space-0) var(--space-4) var(--space-0) var(--space-0); }
-  .catalog-availability button { padding: var(--space-1) var(--space-2); }
   .catalog-table-scroll th:nth-child(2) { text-align: right; }
   .category-editor li button:first-child { min-height: var(--control); margin: var(--space-0); }
   .system-settings p { color: var(--muted); }
@@ -247,7 +255,7 @@ html[data-theme] {
   .product-editor h2 { font-size: var(--text-heading); }
   .product-editor-actions { padding-top: var(--space-4); gap: var(--space-4); }
   .product-variant-row, .product-variant-inputs, .recipe-ingredient { gap: var(--space-4); }
-  .product-photo-preview, .product-photo-placeholder { max-height: calc(var(--control-touch) * 3); width: 100%; object-fit: contain; }
+  .product-photo-preview { max-height: calc(var(--control-touch) * 3); width: 100%; object-fit: contain; }
   .recipe-ingredients { gap: var(--space-4); margin-block: var(--space-4); }
   .recipe-editor { padding-top: var(--space-4); margin-top: var(--space-4); }
   .reservation-form, .reservation-toolbar, .reservation-actions, .reservation-list { gap: var(--space-4); }

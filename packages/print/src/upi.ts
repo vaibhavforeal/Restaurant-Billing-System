@@ -2,10 +2,12 @@ import type { Bill } from "@masalapos/domain/billing";
 import { UpiId } from "@masalapos/domain/settings-schemas";
 import QRCode from "qrcode";
 
+export const SAMPLE_UPI_ID = "masalapos-sample@invalid";
+
 /** A UPI payment link for an exact amount, or null when there is no UPI id or nothing to pay. */
 export function upiPaymentUri(p: { upiId: string; payeeName: string; amountPaise: number; ref: string; note: string }): string | null {
   const parsed = UpiId.safeParse(p.upiId);
-  if (!parsed.success || !parsed.data || !Number.isSafeInteger(p.amountPaise) || p.amountPaise <= 0) return null;
+  if (!parsed.success || !parsed.data || parsed.data === SAMPLE_UPI_ID || !Number.isSafeInteger(p.amountPaise) || p.amountPaise <= 0) return null;
   const params = {
     pa: parsed.data,
     pn: Array.from(p.payeeName.replace(/[\x00-\x1f\x7f]/g, " ").trim()).slice(0, 50).join(""),
@@ -22,9 +24,13 @@ export function upiPaymentUri(p: { upiId: string; payeeName: string; amountPaise
 export function billUpiPayment(bill: Bill) {
   if (bill.status !== "unpaid") return null;
   const amountPaise = bill.totalPaise - bill.payments.reduce((sum, p) => sum + p.amountPaise, 0);
-  const uri = upiPaymentUri({ upiId: bill.receipt.upiId ?? "", payeeName: bill.receipt.restaurantName, amountPaise, ref: bill.id, note: `Bill ${bill.invoiceNo}` });
+  const parsed = UpiId.safeParse(bill.receipt.upiId);
+  if (!parsed.success || !parsed.data) return null;
+  if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) return null;
+  if (parsed.data === SAMPLE_UPI_ID) return { upiId: parsed.data, amountPaise, uri: `MasalaPOS Sample Data · Bill ${bill.invoiceNo}`, sample: true };
+  const uri = upiPaymentUri({ upiId: parsed.data, payeeName: bill.receipt.restaurantName, amountPaise, ref: bill.id, note: `Bill ${bill.invoiceNo}` });
   if (!uri) return null;
-  return { upiId: UpiId.parse(bill.receipt.upiId), amountPaise, uri };
+  return { upiId: parsed.data, amountPaise, uri, sample: false };
 }
 
 /** Locally generated black/white SVG with the required four-module quiet zone. */

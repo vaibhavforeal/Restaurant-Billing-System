@@ -11,6 +11,7 @@
     "./addons": "./src/addons.ts",
     "./offers": "./src/offers.ts",
     "./billing": "./src/billing.ts",
+    "./offers": "./src/offers.ts",
     "./gst": "./src/gst.ts",
     "./invoice-numbers": "./src/invoice-numbers.ts",
     "./round-off": "./src/round-off.ts",

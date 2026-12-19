@@ -55,7 +55,7 @@ export function Users({ onOpenDiscounts }: { onOpenDiscounts?: (() => void) | un
     });
   }
 
-  function patchUser(id: string, patch: Partial<Pick<AdminUser, "role" | "isActive" | "maxDiscountPercent" | "username">> & { pin?: string; password?: string }) {
+  function patchUser(id: string, patch: Partial<Pick<AdminUser, "role" | "isActive" | "username">> & { pin?: string; password?: string }) {
     void run(() => apiFetch(`/api/users/${id}`, { method: "PATCH", body: JSON.stringify(patch) }));
   }
 
@@ -92,7 +92,7 @@ export function Users({ onOpenDiscounts }: { onOpenDiscounts?: (() => void) | un
   return (
     <div className="legacy-screen">
       <h2>Users & captains</h2>
-      <p>Everyone signs in with their username and password. Admins also have an approval PIN for approving discounts, voids and refunds at the counter. Choose the captain on each customer's order when they arrive.</p>
+      <p>Admins use an approval PIN for discounts, voids and refunds.</p>
       <fieldset disabled={busy} style={{ border: 0, padding: 0, minWidth: 0 }}>
       <legend className="sr-only">Staff accounts</legend>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
@@ -116,7 +116,6 @@ export function Users({ onOpenDiscounts }: { onOpenDiscounts?: (() => void) | un
             <th style={{ padding: 6 }}>Name</th>
             <th>Username</th>
             <th>Role</th>
-            <th>Discount limit</th>
             <th>Status</th>
             <th></th>
           </tr>
@@ -133,8 +132,6 @@ export function Users({ onOpenDiscounts }: { onOpenDiscounts?: (() => void) | un
                   ))}
                 </select>
               </td>
-              <td>{u.role === "admin" ? "No limit" : <input type="number" min={0} max={100} step="0.5" style={{ width: 70 }} aria-label={`Discount limit (%) for ${u.name}`} placeholder="Role default" defaultValue={u.maxDiscountPercent ?? ""} key={`${u.id}-${u.maxDiscountPercent ?? ""}`}
-                onBlur={(e) => { const raw = e.target.value.trim(); const next = raw === "" ? null : Number(raw); if (next !== u.maxDiscountPercent && (next === null || (Number.isFinite(next) && next >= 0 && next <= 100))) patchUser(u.id, { maxDiscountPercent: next }); }} />}</td>
               <td>{u.isActive ? "active" : "inactive"}</td>
               <td style={{ display: "flex", gap: 4, padding: 4 }}>
                 <button onClick={() => resetPassword(u)}>Reset password</button>

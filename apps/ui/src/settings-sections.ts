@@ -14,6 +14,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<{ id: SettingsSectionId; title: st
   { id: "device", title: "This device", blurb: "Theme, alerts, bill printer and payment method here", icon: "monitor" },
   { id: "backups", title: "Backups & connections", blurb: "Backups, devices and cloud", icon: "cloud" },
   { id: "plan", title: "Plan & devices", blurb: "Licence, plan and registered devices", icon: "badge" },
+
   { id: "shortcuts", title: "Keyboard shortcuts", blurb: "Counter hotkeys", icon: "keyboard" },
   { id: "support", title: "Help & support", blurb: "Updates, chat with MasalaPOS and remote access", icon: "help" },
 ];

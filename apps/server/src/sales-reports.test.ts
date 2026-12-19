@@ -1,8 +1,8 @@
+import { setModuleEnabled } from "./modules.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { uuidv7 } from "@masalapos/domain";
-import { auth, commercialApp, createUser, enableIntegration, freshAppWithFakeSink, setupAdmin } from "./test-helpers.js";
-import { setModuleEnabled } from "./modules.js";
+import { commercialApp, auth, createUser, enableIntegration, setupAdmin, createTradingUser, freshAppWithFakeSink, setupTradingAdmin } from "./test-helpers.js";
 
 describe("sales and collection reports", () => {
   let app: FastifyInstance, token: string, adminId: string, productId: string, categoryId: string;
@@ -27,7 +27,7 @@ describe("sales and collection reports", () => {
   }
   const report = async (from = "2026-09-27", to = "2026-09-29") => (await app.inject({ url: `/api/reports/sales?from=${from}&to=${to}`, headers: auth(token) })).json().report;
   beforeEach(async () => {
-    ({ app } = freshAppWithFakeSink()); let admin; ({ token, user: admin } = await setupAdmin(app)); adminId = admin.id;
+    ({ app } = freshAppWithFakeSink()); let admin; ({ token, user: admin } = await setupTradingAdmin(app)); adminId = admin.id;
     const { category } = await post("/api/categories", { name: "Meals" });
     const { product } = await post("/api/products", { name: "Meal", categoryId: category.id, pricePaise: 10001, gstRate: 5, kotStationId: null }); productId = product.id; categoryId = category.id;
   });
@@ -90,7 +90,7 @@ describe("sales and collection reports", () => {
   });
   it("allows cashiers and denies waiter, kitchen and anonymous financial access", async () => {
     for (const [role, pin, status] of [["cashier", "2345", 200], ["waiter", "3456", 403], ["kitchen", "4567", 403]] as const) {
-      const user = await createUser(app, token, { name: role, role, pin });
+      const user = await createTradingUser(app, token, { name: role, role, pin });
       expect((await app.inject({ url: "/api/reports/sales", headers: auth(user.token) })).statusCode).toBe(status);
     }
     expect((await app.inject("/api/reports/sales")).statusCode).toBe(401);
@@ -138,7 +138,8 @@ describe("sales and collection reports", () => {
         expect((await offersReport(undefined, auth(user.token))).statusCode, role).toBe(status);
       }
       expect((await app.inject("/api/reports/offers")).statusCode).toBe(401);
-      for (const id of ["offers", "reports"] as const) {
+      expect(() => setModuleEnabled(app, "reports", false, adminId)).toThrow("always on");
+      { const id = "offers";
         setModuleEnabled(app, id, false, adminId);
         const res = await offersReport();
         expect(res.statusCode, id).toBe(409);

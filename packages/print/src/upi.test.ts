@@ -16,6 +16,13 @@ const bill: Bill = {
 };
 
 describe("bill UPI QR", () => {
+  it("keeps sample bills simulated and never produces a payable sample link", () => {
+    const upiId = "masalapos-sample@invalid";
+    const payment = billUpiPayment({ ...bill, receipt: { ...bill.receipt, upiId } });
+    expect(payment).toMatchObject({ sample: true, uri: "MasalaPOS Sample Data · Bill 42" });
+    expect(upiPaymentUri({ upiId, amountPaise: 100, payeeName: "Sample", ref: "42", note: "Bill" })).toBeNull();
+  });
+
   it("requests the final discounted, taxed and rounded amount with INR and the saved recipient", () => {
     const payment = billUpiPayment(bill)!;
     const url = new URL(payment.uri);

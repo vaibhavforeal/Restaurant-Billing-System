@@ -20,9 +20,10 @@ export type Page =
   | { name: "order"; orderId: string; returnTo?: "tables" | "orders" }
   | { name: "kitchen" }
   | { name: "catalog" }
-  | { name: "users" }
+  | { name: "users"; section?: "alerts" }
   | { name: "settings"; section?: SettingsSectionId }
   | { name: "bills" }
+  | { name: "offers" }
   | { name: "marketplace" }
   | { name: "reports"; tab?: "sales" | "collections" | "day-end" | "gst" | "analytics" | "bills" | "zomato" | "cash"; period?: { from: string; to: string } }
   | { name: "inventory" }
