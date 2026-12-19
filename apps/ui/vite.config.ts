@@ -23,6 +23,20 @@ export default defineConfig({
   // Tailwind only processes the dashboard's own stylesheet (no preflight); see src/dynamic-dashboard/boardui.css.
   plugins: [tailwindcss(), react(), captainPwa(), kitchenPwa()],
   css: { postcss: { plugins: [boardRemToPx] } },
+  // Keep POS screens statically available offline. Split shared code without adding route fetches.
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "vendor", test: /node_modules[\\/](react|react-dom|scheduler|zod)[\\/]/ },
+            // Keep the first screen imports in App.tsx together to preserve stylesheet order.
+            { name: "pos-core", test: /src[\\/]screens[\\/](Catalog|Home|Kitchen|Login|OrderScreen|Settings)\.tsx$/ },
+          ],
+        },
+      },
+    },
+  },
   resolve: {
     alias: { "@board": fileURLToPath(new URL("./src/dynamic-dashboard/boardui", import.meta.url)) },
   },
