@@ -14,6 +14,7 @@
       "@masalapos/license-issuer": ["packages/license-issuer/src/index.ts"]
     }
   },
-  "include": ["packages/*/src/**/*.ts", "apps/*/src/**/*.ts", "vitest.config.ts"],
+  "include": ["packages/*/src/**/*.ts", "apps/*/src/**/*.ts", "vitest.config.ts",
+    "tools/upgrade-forkflow*.ts", "tools/license-claims*.ts", "tools/issue-license.ts"],
   "exclude": ["apps/ui", "apps/portal", "apps/cafe-android", "apps/desktop/src/remote/agent-page.ts", "packages/remote-agent/src/agent-page.ts", "apps/connector/src/renderer"]
 }

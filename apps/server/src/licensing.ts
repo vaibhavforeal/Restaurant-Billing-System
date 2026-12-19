@@ -11,6 +11,20 @@ import { deviceHash } from "./devices.js";
 const noModules = (): ModuleMap => Object.fromEntries(MODULE_IDS.map((id) => [id, false])) as ModuleMap;
 
 
+// Only upgrade verified ForkFlow v1 payloads. Modern grants must carry a complete module map.
+// Keep old recipe/QR decisions, and do not grant newer premium modules on a legacy Pro licence.
+const legacyFeatures = z.object({ recipes: z.boolean(), qrOrdering: z.boolean().default(false) }).strict();
+function verifiedClaims(payload: unknown): LicenseClaims {
+  if (payload && typeof payload === "object" && !("modules" in payload) && "features" in payload
+    && !("trial" in payload) && !("customerCode" in payload) && !("orderCode" in payload)) {
+    const flags = legacyFeatures.parse(payload.features);
+    const modules = { ...noModules(), takeaway: true, reports: true, dashboard: true, inventory: true,
+      recipes: flags.recipes, costing: flags.recipes, qrOrdering: flags.qrOrdering };
+    return LicenseClaims.parse({ ...payload, modules });
+  }
+  return LicenseClaims.parse(payload);
+}
+
 export interface LicensingOptions {
   publicKey: string;
   installationId: string;
@@ -81,7 +95,7 @@ export class Licensing {
     if (!this.options) throw httpError(409, "This build is not configured for commercial activation");
     if (this.verified?.envelope === envelope) return this.verified.claims;
     try {
-      const claims = LicenseClaims.parse(verifyLicenseSignature(envelope, this.options.publicKey));
+      const claims = verifiedClaims(verifyLicenseSignature(envelope, this.options.publicKey));
       if (claims.installationId !== this.options.installationId) throw new Error("Wrong installation");
       this.verified = { envelope, claims };
       return claims;

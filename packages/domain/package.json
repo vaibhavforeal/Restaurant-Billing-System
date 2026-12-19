@@ -12,7 +12,6 @@
     "./offers": "./src/offers.ts",
     "./devices": "./src/devices.ts",
     "./billing": "./src/billing.ts",
-    "./offers": "./src/offers.ts",
     "./gst": "./src/gst.ts",
     "./invoice-numbers": "./src/invoice-numbers.ts",
     "./round-off": "./src/round-off.ts",

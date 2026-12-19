@@ -95,7 +95,7 @@ After building both editions, run
 `node tools/e2e/distribution-smoke.mjs C:\secure\license-private.pem` on the
 provider's build PC. It starts the compiled servers on temporary free ports with
 fresh scratch databases, verifies demo samples, then checks customer setup,
-activation enforcement and signed license/device registration. It leaves the
+the configured activation mode, enforcement, signed module access and device registration. Use the matching private key on the build PC. This checks the compiled servers. Test Windows setup and any live activation flow separately. It leaves the
 scratch databases under `.e2e-scratch` and stops only its own test processes.
 The key must match the customer build; no private key or test license is packaged.
 

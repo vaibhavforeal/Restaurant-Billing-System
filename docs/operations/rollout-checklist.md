@@ -12,15 +12,15 @@ Allow about 2–3 hours for a full run. Do it outside service hours.
 
 ### On the build PC
 
-- [ ] **Build a fresh installer.** The installer in `dist/commercial` is from 2 October 2026 and does not contain later work (inventory costing, table move and merge, review fixes). From the repository root in PowerShell:
+- [ ] **Build a fresh installer.** Use the intended release commit and version. For online activation set MASALAPOS_LICENSE_SERVICE_URL to the approved HTTPS endpoint before packaging. Leave it unset for offline licensing. Run from the repository root in PowerShell.
   ```powershell
   $env:MASALAPOS_LICENSE_PUBLIC_KEY = Get-Content 'C:\secure\license-public.pem' -Raw
   npm.cmd run package:commercial
   ```
   **Expect:** `dist/commercial/MasalaPOS-Setup-<version>.exe` with today's date.
-- [ ] **Version number.** The current version is 0.7.0. For each later release, raise `version` in `package.json` before building. A new version number is what triggers the automatic pre-update backup on their PC.
+- [ ] **Version number.** Confirm the version in package.json is newer than the deployed build and matches the installer. Follow the [ForkFlow upgrade procedure](forkflow-upgrade.md) before first launch at an existing 0.7.0 site.
 - [ ] **Kitchen client** (only if the kitchen uses a Windows PC): `npm.cmd run package:kitchen` → `dist/kitchen/MasalaPOS-Kitchen-Setup-<version>.exe`.
-- [ ] Copy the installer(s) and a signed license file for this restaurant to a USB stick.
+- [ ] Take the verified installer and either the setup card or a way to exchange an offline activation request and signed response. Keep the signing key on the provider PC.
 
 ### Equipment
 
@@ -37,11 +37,12 @@ Allow about 2–3 hours for a full run. Do it outside service hours.
 
 ## 1. Clean install on the main PC
 
-- [ ] Run the installer on the main PC. **Expect:** Windows shows an "unknown publisher" (SmartScreen) warning because the installer is not code-signed yet. Choose **More info → Run anyway**. Write down that the warning appeared.
-- [ ] After the folder page, enter the **Customer ID** and **Order ID** from the setup card (the PC must be online). **Expect:** a wrong code or no internet keeps setup on that page with the reason; correct codes continue to the install, and the order's seat count in the portal goes up by one.
+- [ ] Verify the installer provenance and expected publisher before running it. Investigate unexpected Windows warnings before continuing.
+- [ ] **Online installer only.** After the folder page, enter the **Customer ID** and **Order ID** from the setup card (the PC must be online). **Expect:** a wrong code or no internet keeps setup on that page with the reason; correct codes continue to the install, and the order's seat count in the portal goes up by one.
 - [ ] Finish the install with the default folder. **Expect:** a MasalaPOS desktop shortcut; MasalaPOS opens to restaurant setup.
-- [ ] Complete setup: restaurant name and administrator PIN. **Expect:** you reach the license screen.
-- [ ] Import the license file. **Expect:** plan shows Basic or Pro correctly; this PC registers as a device.
+- [ ] Complete the restaurant profile and create an administrator with a username, password and approval PIN.
+- [ ] **Offline only.** Download the activation request, have the provider sign a license for this installation and import it.
+- [ ] **Both modes.** Check Settings > Plan. **Expect:** plan shows Basic or Pro correctly; this PC registers as a device.
 - [ ] Close the window. **Expect:** MasalaPOS stays in the system tray; the tray menu has **Open data and backups** and **Quit**.
 - [ ] Restart Windows. **Expect:** MasalaPOS starts by itself after login (tray icon present).
 
@@ -52,7 +53,7 @@ Allow about 2–3 hours for a full run. Do it outside service hours.
 - [ ] **Settings → Restaurant profile:** GST number and address. Save.
 - [ ] **Settings → Bill settings:** receipt footer, **GST** (Prices include GST or Prices exclude GST, added on the bill, with the default rate; or No GST charged), UPI ID (if used). Save.
 - [ ] **Kitchen screen:** decide with the owner. If the kitchen will use a Kitchen screen (Pro plan), turn on **Kitchen Display (KDS)** in the Marketplace; if it only gets printed KOTs, leave it off.
-- [ ] Add staff: at least one cashier, one captain/waiter and one kitchen user, each with their own PIN.
+- [ ] Add staff: at least one cashier, one captain/waiter and one kitchen user, each with their own username and password.
 - [ ] Add 3–5 test menu items across two kitchen stations (for example Kitchen and Bar), and tables T1–T6, including at least one AC table if the restaurant uses AC pricing.
 
 ---
@@ -61,7 +62,7 @@ Allow about 2–3 hours for a full run. Do it outside service hours.
 
 - [ ] In the router, **reserve the main PC's IP address** (DHCP reservation). Write it down: `______________`.
 - [ ] Set the main PC's Windows network to **Private**.
-- [ ] From another device on the restaurant Wi-Fi, open `http://<main-PC-IP>:4100`. **Expect:** the MasalaPOS login screen loads.
+- [ ] From another device on the restaurant Wi-Fi, open `http://<main-PC-IP>:4100`. **Expect:** the device can join using a fresh code from Settings > Devices > Add device and staff can sign in.
   - If it doesn't load: check the device is on the staff network, not guest Wi-Fi (guest networks often block devices from seeing each other), and that the Windows Defender Firewall inbound rule **"MasalaPOS LAN"** (added by the installer, port 4100, Private networks) exists and is enabled. The rule only applies on Private networks, so the step above matters.
 - [ ] Restart the router. **Expect:** after it comes back, the same address still works (the reservation held).
 
@@ -112,7 +113,7 @@ Phones need HTTPS to install the Captain app. Do this on the main PC, from the f
 - [ ] Install the restaurant certificate on each phone/tablet (download it from that settings panel; never copy the `.pfx` or password files). Android: Settings → Security → Install certificate → CA certificate. iPad: open the file, install the profile, then enable it under General → About → Certificate Trust Settings.
 - [ ] Open `https://<main-PC-IP>:4443/captain/`. **Expect:** no certificate warning; captain login appears.
 - [ ] Install it: Chrome → **Install app**; iPad Safari → Share → **Add to Home Screen**. Open it from the home screen.
-- [ ] **Register the device** if the license asks (Basic allows 2 devices, Pro allows 5 — count the main PC, counters, captains and kitchen screens).
+- [ ] Confirm the joined device appears once in Settings > Devices and the device count is within the signed limit, including the main PC.
 - [ ] As the captain: open a table, add items, send to kitchen. **Expect:** KOTs print; the main POS shows the order live.
 - [ ] Walk to the far end of the dining area. **Expect:** the app stays connected. Note any dead spots.
 - [ ] Turn the phone's Wi-Fi off for 30 seconds, then on. **Expect:** it reconnects by itself; nothing sent before was lost.

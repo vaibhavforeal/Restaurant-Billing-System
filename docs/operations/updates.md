@@ -4,6 +4,8 @@ The installed customer edition of MasalaPOS checks GitHub for new versions, down
 background, and installs them when an admin chooses, never in the middle of service. Demo and
 development builds do not update themselves; Settings says so.
 
+For ForkFlow 0.7.0, follow the [offline upgrade procedure](forkflow-upgrade.md) before starting MasalaPOS. The two products use separate data locations.
+
 ## For the restaurant (admin)
 
 Open **Settings → Help & support → Updates**.
@@ -34,7 +36,8 @@ Releases are published to GitHub Releases on `vaibhavforeal/Restaurant-Billing-S
    $env:MASALAPOS_LICENSE_PUBLIC_KEY = Get-Content 'C:\secure\license-public.pem' -Raw
    $env:GH_TOKEN = '<token>'
    ```
-3. Build and upload:
+3. For online installer activation set MASALAPOS_LICENSE_SERVICE_URL to the approved HTTPS endpoint. Leave it unset for offline activation. Run the [distribution checks](demo-and-kitchen.md) with the same configuration and verify the installer on a clean Windows PC before publishing.
+4. Build and upload:
    - **Stable release**: `npm run release:stable`. It uploads as a **draft**; check it, then publish
      it on GitHub. Restaurants on both channels then receive it.
    - **Patch (hotfix)**: `npm run release:patch`. It is published at once as a **pre-release**,

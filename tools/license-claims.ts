@@ -1,8 +1,8 @@
 // Operator-only licensing helpers. This file and the private key are never bundled into POS builds.
 import { createHash, createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { buildClaims as buildClaimsFromTerms, encodeEnvelope, type ActivationRequest } from "../packages/license-issuer/src/index.js";
-import type { LicenseClaims, Plan } from "../packages/domain/src/licensing.js";
-import { isModuleId, type ModuleOverrides } from "../packages/domain/src/modules.js";
+import { LicenseClaims, PLANS, featuresFromModules, type Plan } from "../packages/domain/src/licensing.js";
+import { isModuleId, ModuleMapSchema, resolveModules, type ModuleOverrides } from "../packages/domain/src/modules.js";
 
 export { ActivationRequest, parseActivationRequest } from "../packages/license-issuer/src/index.js";
 
@@ -38,6 +38,21 @@ export function buildClaims(request: ActivationRequest, terms: LicenseTerms, now
   if (!Number.isInteger(terms.graceDays) || terms.graceDays < 0 || terms.graceDays > 90) throw new Error("Choose grace days from 0 to 90");
   const expiresAt = addMonths(now, terms.months);
   return buildClaimsFromTerms(request, { plan: terms.plan, expiresAt, graceUntil: expiresAt + terms.graceDays * 24 * 60 * 60 * 1000, ...(terms.modules ? { modules: terms.modules } : {}) }, now, uuid);
+}
+
+/** Resolve an operator's hand-written terms before passing them to the strict issuer. */
+export function operatorClaims(input: unknown, overrides: ModuleOverrides = {}): LicenseClaims {
+  if (!input || typeof input !== "object" || !("plan" in input) || (input.plan !== "basic" && input.plan !== "pro")) {
+    throw new Error("Choose basic or pro");
+  }
+  const plan = input.plan;
+  const provided = "modules" in input ? ModuleMapSchema.parse(input.modules) : undefined;
+  const flags = "features" in input ? LicenseClaims.shape.features.parse(input.features) : undefined;
+  if (provided && flags && Object.entries(featuresFromModules(provided)).some(([key, value]) => flags[key as keyof typeof flags] !== value)) {
+    throw new Error("License features must agree with modules");
+  }
+  const modules = resolveModules(plan, { ...(provided ?? flags), ...overrides });
+  return LicenseClaims.parse({ maxDevices: PLANS[plan].maxDevices, ...input, modules, features: featuresFromModules(modules) });
 }
 
 function ed25519PrivateKey(privatePem: string) {

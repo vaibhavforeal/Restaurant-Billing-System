@@ -269,6 +269,24 @@ describe("commercial licensing", () => {
     expect(f.app.licensing.status().features.kds).toBe(false);
   });
 
+  it("reads only verified legacy grants and preserves limits and signed flags", async () => {
+    const f = await fixture();
+    const { modules: _, ...terms } = f.claims;
+    const old = { ...terms, plan: "pro", features: { recipes: false, qrOrdering: true } };
+    const put = (input: unknown, key = keys.privateKey) => f.app.inject({
+      method: "PUT", url: "/api/license", headers: f.headers, payload: { license: signed(input as LicenseClaims, key) },
+    });
+    expect((await put(old, generateKeyPairSync("ed25519").privateKey)).statusCode).toBe(400);
+    expect((await put({ ...old, installationId: randomUUID() })).statusCode).toBe(400);
+    expect((await put({ ...old, modules: {} })).statusCode).toBe(400);
+    expect((await put({ ...old, features: PLANS.pro.features })).statusCode).toBe(400);
+    expect((await put(old)).statusCode).toBe(200);
+    expect(f.app.licensing.status(device)).toMatchObject({
+      canOperate: true, maxDevices: terms.maxDevices, expiresAt: terms.expiresAt, revision: terms.revision,
+      modules: { recipes: false, qrOrdering: true, kds: false, dynamicReports: false, costing: false },
+    });
+  });
+
   it("reports a trial licence as trial and older grants as paid", async () => {
     const f = await fixture();
     const pro = { ...f.claims, plan: "pro" as const, features: PLANS.pro.features, modules: planModules("pro"), maxDevices: 5 };

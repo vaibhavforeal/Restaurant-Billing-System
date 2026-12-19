@@ -66,7 +66,7 @@ both, but one build never replaces the other:
 
 Demo has a permanent banner, simulated thermal printing and a reset menu. The
 customer app has ordinary printing and enforces its signed Basic/Pro grant.
-Its existing app ID and data location are retained for updates. Activation does
+For an existing ForkFlow store use the [offline upgrade procedure](forkflow-upgrade.md) before starting MasalaPOS. Activation does
 not convert a Demo installation; install the customer app separately.
 The Kitchen client connects to either app using that app's address and port.
 
@@ -74,7 +74,7 @@ Use an Ed25519 key pair owned by the licensing service. Keep the private key in
 the service's secret store; never put it in this repo, the app bundle, a license,
 or browser code. Only the public SPKI PEM goes in the desktop build.
 
-For a commercial build in PowerShell:
+Set MASALAPOS_LICENSE_SERVICE_URL to the approved HTTPS licensing endpoint for installer activation with Customer ID and Order ID. Leave it unset for offline license import. Build in PowerShell.
 
 ```powershell
 $env:MASALAPOS_LICENSE_PUBLIC_KEY = Get-Content 'C:\secure\license-public.pem' -Raw
@@ -133,7 +133,7 @@ node --import tsx tools/prepare-license.ts C:\licenses\activation-request.json -
 
 `tools/issue-license.ts` is an operator-only signing helper, excluded from the
 desktop bundle. Supply a claims JSON file with this shape; identifiers below are
-illustrative, and dates are Unix milliseconds:
+illustrative. Replace all three example timestamps with the agreed issue, expiry and grace dates in Unix milliseconds before signing.
 
 ```json
 {
@@ -153,6 +153,7 @@ illustrative, and dates are Unix milliseconds:
 Use the installation ID shown in Settings > Plan. The helper resolves Basic to
 2 devices and Pro to 5, each with its plan's modules; add `--allow kds,qrOrdering` or
 `--deny reservations` to change the modules for this restaurant.
+A supplied module map must agree with any feature flags. Explicit command-line choices take precedence.
 Signed `maxDevices` and `features`
 overrides support negotiated entitlements. Do not accept overrides from a customer
 request in the future hosted issuer: derive them from the paid subscription.
