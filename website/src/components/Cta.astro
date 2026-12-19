@@ -1,10 +1,11 @@
 ---
-import { config } from '../config';
+import { config, waLink } from '../config';
 ---
 
-<section id="demo" class="cta wrap" aria-labelledby="cta-title">
-  <form class="cta__form" id="demo-form" action="#" method="get">
-    <h2 id="cta-title" class="cta__sentence">
+<section id="demo" class="cta wrap" aria-label="Request a demo">
+  <noscript><h2><a class="btn" href={waLink("Hi, I would like a demo of MasalaPOS.")}>Book a demo on WhatsApp</a></h2></noscript>
+  <form class="cta__form" id="demo-form" hidden>
+    <h2 class="cta__sentence">
       <span>My name is </span><label class="sr" for="demo-name">Your name</label><input id="demo-name" name="name" type="text" placeholder="your name" autocomplete="name" required /><span> and I want a </span><button type="submit" class="cta__go">demo</button>
     </h2>
     <p class="cta__note">Opens WhatsApp with your message ready to send.{config.email && <> Prefer email? Write to <a class="textlink" href={`mailto:${config.email}`}>{config.email}</a>.</>}</p>
@@ -13,6 +14,7 @@ import { config } from '../config';
 
 <script define:vars={{ number: config.whatsapp }}>
   const form = document.getElementById('demo-form');
+  if (form) form.hidden = false;
   form?.addEventListener('submit', (e) => {
     e.preventDefault();
     const name = form.querySelector('input').value.trim();

@@ -16,7 +16,7 @@ Owners and managers of all kinds of Indian food businesses (restaurants, cafés,
 MasalaPOS is a Windows restaurant billing and POS system for India. One restaurant PC hosts it, and counters, waiter phones and kitchen screens connect over the restaurant LAN. Success for the site: a visitor books a demo or messages on WhatsApp.
 
 ## Positioning
-Built for Indian restaurant operations: GST-ready billing (CGST/SGST, GSTR-1, GSTR-3B, CMP-08 exports), a native Android Captain app, and offline-from-internet working. Sold through demos, with no public price list. The owner states there will be no per-captain or per-device fee (unlimited captains and devices). This is a licensing change that has not shipped yet, so the claim stays switchable until it does.
+Built for Indian restaurant operations: GST-ready billing (CGST/SGST, GSTR-1, GSTR-3B, CMP-08 exports), a native Android Captain app, and offline-from-internet working. Sold through demos, with no public price list. The current plans allow 2 registered devices on Basic and 5 on Pro, including the main counter.
 
 ## Operating Context
 Counters and captains keep working if the internet drops; the hub PC must stay on. Windows installer; backups are local. Support through in-POS live chat. Printing to 58/80 mm thermal and A4 receipts.
@@ -29,7 +29,7 @@ Not to be claimed: live Zomato or Swiggy integration, any brand names of aggrega
 Name: MasalaPOS. English only at launch. Primary site colour: warm turmeric/saffron orange (the owner's choice, because masala goes with orange). The product's own accent is red (`#b92335`), and its logo (`apps/portal/public/favicon.svg`) stays red unless an orange site-only variant is approved. Domain masalapos.com will come later. A competitor's site (petpooja.com/poss) is a structure reference only; nothing is copied from it.
 
 ## Evidence on Hand
-Real app screenshots will be captured from the running app with demo data (Phase 2). Older shots exist in `docs/screenshots/`. No customer testimonials, logos, case studies, press or benchmark numbers exist, and none may be invented. The WhatsApp number comes from the owner at build time; the email is undecided.
+Real app screenshots will be captured from the running app with demo data (Phase 2). Older shots exist in `docs/screenshots/`. No customer testimonials, logos, case studies, press or benchmark numbers exist, and none may be invented. The owner’s WhatsApp number and contact email are in src/config.ts.
 
 ## Product Principles
 1. Every claim on the page maps to a doc in `docs/operations/`.

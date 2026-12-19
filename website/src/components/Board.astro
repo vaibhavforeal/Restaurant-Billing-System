@@ -98,7 +98,7 @@ const tone: Record<string, string> = {
     .tile--head .head { font-size: 9vw; }
     .tile--qr { grid-column: 1 / 3; grid-row: span 3; }
     .tile--split, .tile--credit, .tile--gst, .tile--low, .tile--loyal, .tile--backup { grid-row: span 2; }
-    .tile--qr .el[data-ui] { width: 52vw; right: 5vw; top: 5vw; }
+    .tile--qr .el[data-ui] { width: min(52vw, 300px); right: 5vw; top: 5vw; }
     .cap-text { left: 14px; right: 14px; bottom: 12px; }
     .cap-text h3 { font-size: 16px; }
     .cap-text p { font-size: 14px; }

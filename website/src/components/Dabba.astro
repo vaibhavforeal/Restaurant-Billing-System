@@ -13,15 +13,13 @@ const pos = modules.map((_, i) => {
 <section id="modules" class="dabba" aria-labelledby="dabba-title">
   <div class="dabba__tin">
     <h2 id="dabba-title" class="head dabba__title" data-reveal>One tin, seven bowls.</h2>
-    <div class="tin" role="tablist" aria-label="MasalaPOS modules">
+    <div class="tin">
       {modules.map((m, i) => (
         <a
           class="bowl"
-          role="tab"
           id={`tab-${m.id}`}
           href={`#m-${m.id}`}
           aria-controls={`m-${m.id}`}
-          aria-selected={i === 0 ? 'true' : 'false'}
           style={`left:${pos[i].x}%;top:${pos[i].y}%;background:${m.color};color:${m.fg}`}
         >
           <span>{m.name}</span>
@@ -33,7 +31,7 @@ const pos = modules.map((_, i) => {
 
   <div class="dabba__panels">
     {modules.map((m, i) => (
-      <article class="panel" id={`m-${m.id}`} role="tabpanel" aria-labelledby={`tab-${m.id}`} data-panel>
+      <div class="panel" id={`m-${m.id}`} data-panel>
         <div class="panel__stage" style={`background:${m.color}`}>
           <Screen kind={m.kind} />
         </div>
@@ -42,7 +40,7 @@ const pos = modules.map((_, i) => {
         <ul class="panel__lines">
           {m.lines.map((l) => <li>{l}</li>)}
         </ul>
-      </article>
+      </div>
     ))}
   </div>
 </section>
@@ -52,20 +50,33 @@ const pos = modules.map((_, i) => {
   if (root) {
     const bowls = Array.from(root.querySelectorAll<HTMLAnchorElement>('.bowl'));
     const panels = Array.from(root.querySelectorAll<HTMLElement>('[data-panel]'));
+    const tin = root.querySelector('.tin')!;
+    tin.setAttribute('role', 'tablist');
+    tin.setAttribute('aria-label', 'MasalaPOS modules');
+    panels.forEach((panel, i) => {
+      bowls[i].setAttribute('role', 'tab');
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', bowls[i].id);
+      panel.tabIndex = 0;
+    });
     root.classList.add('dabba--live');
     const show = (i: number, focus = false) => {
-      bowls.forEach((b, j) => b.setAttribute('aria-selected', String(i === j)));
+      bowls.forEach((b, j) => {
+        b.setAttribute('aria-selected', String(i === j));
+        b.tabIndex = i === j ? 0 : -1;
+      });
       panels.forEach((p, j) => { p.hidden = i !== j; });
       if (focus) bowls[i].focus();
     };
     bowls.forEach((b, i) => {
       b.addEventListener('click', (e) => { e.preventDefault(); show(i); });
       b.addEventListener('keydown', (e) => {
+        if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); show(e.key === 'Home' ? 0 : bowls.length - 1, true); }
         if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); show((i + 1) % bowls.length, true); }
         if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); show((i + bowls.length - 1) % bowls.length, true); }
       });
     });
-    show(0);
+    show(Math.max(0, panels.findIndex(p => p.id === location.hash.slice(1))));
   }
 </script>
 

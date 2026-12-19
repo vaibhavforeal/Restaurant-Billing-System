@@ -10,6 +10,10 @@ build/
 gate-*.png
 .masalapos/
 data/
+# Static sales copy only. Keep runtime data ignored.
+!website/src/data/
+website/src/data/*
+!website/src/data/content.ts
 .e2e-scratch/
 
 .env
