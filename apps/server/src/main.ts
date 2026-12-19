@@ -34,6 +34,9 @@ const release = await lockDataDirectory(dataDir);
 let db: ReturnType<typeof openDb> | undefined;
 let closing = false;
 try {
+  if (existsSync(join(dataDir, "forkflow.db")) && !existsSync(join(dataDir, "masalapos.db"))) {
+    throw new Error("ForkFlow database detected. Run tools/upgrade-forkflow.ts into a new directory before starting MasalaPOS.");
+  }
   restoreDatabase(dataDir);
   if (process.env["MASALAPOS_RESTORE"]) restoreDatabase(dataDir, resolve(process.env["MASALAPOS_RESTORE"]));
   db = openDb(join(dataDir, "masalapos.db"));

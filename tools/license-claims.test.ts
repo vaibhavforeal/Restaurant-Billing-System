@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createHash, generateKeyPairSync, createPublicKey, verify } from "node:crypto";
 import { LicenseClaims } from "../packages/domain/src/licensing.js";
-import { addMonths, buildClaims, keyFingerprint, parseActivationRequest, signClaims } from "./license-claims.js";
+import { operatorClaims, moduleOverrides, addMonths, buildClaims, keyFingerprint, parseActivationRequest, signClaims } from "./license-claims.js";
 
 const now = Date.UTC(2026, 9, 5, 10, 0, 0);
 const DAY = 24 * 60 * 60 * 1000;
@@ -116,5 +116,25 @@ describe("addMonths", () => {
     expect(addMonths(Date.UTC(2027, 11, 31, 10), 2)).toBe(Date.UTC(2028, 1, 29, 10));
     expect(addMonths(Date.UTC(2027, 7, 31, 10), 1)).toBe(Date.UTC(2027, 8, 30, 10));
     expect(addMonths(Date.UTC(2026, 9, 5, 10), 12)).toBe(Date.UTC(2027, 9, 5, 10));
+  });
+});
+
+describe("operator issue-license terms", () => {
+  const terms = { version: 1, licenseId: ids[0], organizationId: ids[1], outletId: ids[2], installationId,
+    revision: 1, plan: "basic", issuedAt: now, expiresAt: now + DAY, graceUntil: now + 2 * DAY };
+
+  it("fills in modules from the plan and keeps overrides consistent", () => {
+    expect(operatorClaims(operatorClaims(terms), moduleOverrides("kds"))).toMatchObject({ features: { kds: true }, modules: { kds: true } });
+    expect(operatorClaims(terms)).toMatchObject({ maxDevices: 2, modules: { kds: false, inventory: true } });
+    expect(operatorClaims({ ...terms, plan: "pro", maxDevices: 7 }, moduleOverrides("", "recipes"))).toMatchObject({
+      maxDevices: 7, features: { recipes: false, kds: true }, modules: { recipes: false, kds: true },
+    });
+    expect(operatorClaims({ ...terms, features: { recipes: true } }).modules.recipes).toBe(true);
+  });
+
+  it("refuses invalid maps, conflicting terms and invalid dates", () => {
+    expect(() => operatorClaims({ ...terms, modules: {} })).toThrow();
+    expect(() => operatorClaims({ ...operatorClaims(terms), features: { recipes: true } })).toThrow();
+    expect(() => operatorClaims({ ...terms, expiresAt: now })).toThrow();
   });
 });
