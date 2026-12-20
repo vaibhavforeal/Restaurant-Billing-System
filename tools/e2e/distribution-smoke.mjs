@@ -20,7 +20,7 @@ for (const edition of ["demo", "commercial"]) {
   const port = listener.address().port;
   await new Promise((resolve) => listener.close(resolve));
   const stage = join(root, "build/desktop", edition);
-  const env = { ...process.env, MASALAPOS_DATA_DIR: join(scratch, edition), MASALAPOS_PORT: String(port),
+  const env = { ...process.env, MASALAPOS_PACKAGE_SMOKE: "1", MASALAPOS_DATA_DIR: join(scratch, edition), MASALAPOS_PORT: String(port),
     MASALAPOS_UI_DIR: join(stage, "ui"), MASALAPOS_LICENSE_PUBLIC_KEY: "", MASALAPOS_APP_VERSION: "distribution-smoke" };
   delete env.MASALAPOS_RESTORE;
   // Never adopt or remove a real installer activation during the smoke run.

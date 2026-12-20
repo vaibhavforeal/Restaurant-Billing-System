@@ -1,14 +1,16 @@
 # Customer demo and separate Kitchen app
 
+Use the [production release checklist](production-release.md) for Windows signing credentials, automated checks and release sign-off.
+
 ## Start a customer demo
 
-Install `dist/demo/MasalaPOS-Demo-Setup-0.7.0.exe`, or double-click
+Install `dist/demo/MasalaPOS-Demo-Setup-<version>.exe`, or double-click
 `Start MasalaPOS Demo.cmd` from this workspace. Demo runs on port **4110** and
 stores its database in `%APPDATA%\masalapos-demo\data`. It has a separate app
 identity and can run alongside the ordinary POS on port 4100.
 
 The licensed customer app is built separately with `npm run package:commercial`
-and appears in `dist/commercial/MasalaPOS-Setup-0.7.0.exe`. It requires your public
+and appears in `dist/commercial/MasalaPOS-Setup-<version>.exe`. It requires your public
 license verification key during the build, then a signed customer license during
 activation. Use `Start MasalaPOS Customer.cmd` for its workspace build. Demo never
 becomes the licensed app; install the customer edition for the real restaurant.
@@ -39,7 +41,7 @@ selected by the demo launcher. Database archives remain available for inspection
 ## Connect a Windows kitchen display
 
 1. Keep the main POS or Demo app running.
-2. Install `dist/kitchen/MasalaPOS-Kitchen-Setup-0.7.0.exe`, or run
+2. Install `dist/kitchen/MasalaPOS-Kitchen-Setup-<version>.exe`, or run
    `Start MasalaPOS Kitchen.cmd` from this workspace.
 3. Enter the main PC's address. For a demo on this same PC, use
    **http://127.0.0.1:4110**. On another PC, use the main PC's LAN address,
@@ -91,12 +93,7 @@ Internet is unnecessary, but the main POS and restaurant network must be running
 - `npm test` and `npm run typecheck`
 - `npm run test:packaging` checks edition separation and installer guards
 
-After building both editions, run
-`node tools/e2e/distribution-smoke.mjs C:\secure\license-private.pem` on the
-provider's build PC. It starts the compiled servers on temporary free ports with
-fresh scratch databases, verifies demo samples, then checks customer setup,
-the configured activation mode, enforcement, signed module access and device registration. Use the matching private key on the build PC. This checks the compiled servers. Test Windows setup and any live activation flow separately. It leaves the
-scratch databases under `.e2e-scratch` and stops only its own test processes.
+Run `npm run smoke:release` on Windows for both distribution configurations and the packaged customer app. This uses a temporary signing key and writes unsigned QA output under `.e2e-scratch`. Always rebuild with production settings before distribution.
 The key must match the customer build; no private key or test license is packaged.
 
 The demo and Kitchen installers have distinct application IDs, install folders,

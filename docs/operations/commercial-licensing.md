@@ -1,5 +1,7 @@
 # Commercial licensing
 
+Use the [production release checklist](production-release.md) for Windows signing credentials, automated checks and release sign-off.
+
 This is the local enforcement layer for the cloud plus offline product.
 - Licences come from orders in the [MasalaPOS Portal](vendor-portal.md). A counter activates at setup with the **Customer ID** and **Order ID** from its setup card, and renewals arrive on their own. The portal also handles payments and GST invoices.
 - Restaurant-data synchronization is not built yet.
@@ -89,7 +91,7 @@ is missing. `package:win` is an alias for this licensed build; `package:dir` use
 the same licensing requirements. The installer checks the staged edition, version
 and key fingerprint, including when invoked directly with electron-builder.
 Do not use old files in `dist/installer` as customer releases; rebuild into
-`dist/commercial` with the public key.
+`dist/commercial` with the public key and Windows signing credentials.
 
 `MASALAPOS_BUILD_STAGE` is reserved for internal development previews. Release
 builds reject overrides that would change their dedicated folder. The ordinary

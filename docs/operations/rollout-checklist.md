@@ -1,5 +1,7 @@
 # Restaurant rollout checklist
 
+Use the [production release checklist](production-release.md) for Windows signing credentials, automated checks and release sign-off.
+
 Use this before a restaurant relies on MasalaPOS for real service. It checks what the automated tests cannot: a clean Windows install, the restaurant network, real printers, phones and tablets, and recovery from power or hardware problems.
 
 Work through it on the actual restaurant hardware, top to bottom. Tick each box only when you saw the **Expect** result. Write down anything that differs in the [record sheet](#9-record-sheet) at the end. Skip sections for equipment the restaurant doesn't have (for example Bluetooth printers), and mark them "n/a".

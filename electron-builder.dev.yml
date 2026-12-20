@@ -1,5 +1,6 @@
 extends: ./electron-builder.yml
 appId: in.masalapos.dev
+forceCodeSigning: false
 productName: MasalaPOS Dev
 directories:
   app: build/desktop/app

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { productionConfig } from "./release-checks.mjs";
 
 // Runs even when electron-builder is called directly, so an old development
 // stage cannot accidentally be shipped through the customer installer config.
@@ -21,6 +22,13 @@ export default function verifyDesktopPackage({ packager }) {
   }
   // The setup wizard's activation script is generated next to the stage; it must come from the same build as the app it installs.
   if (edition === "commercial") {
+    if (packager.config.forceCodeSigning) {
+      const config = productionConfig(process.env, manifest.version, false);
+      if (config.verificationKeyFingerprint !== info.verificationKeyFingerprint ||
+          config.serviceUrl.replace(/\/+$/, "") !== info.serviceUrl) {
+        throw new Error("Staged licensing configuration differs from the signing environment. Rebuild the customer app.");
+      }
+    }
     let script;
     try { script = readFileSync(join(appDir, "..", "installer", "installer-activate.ps1"), "utf8"); }
     catch { throw new Error("Missing the installer activation script. Run npm run build:commercial before packaging"); }

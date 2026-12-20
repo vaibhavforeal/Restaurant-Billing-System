@@ -1,5 +1,7 @@
 # Automatic updates
 
+Use the [production release checklist](production-release.md) for Windows signing credentials, automated checks and release sign-off.
+
 The installed customer edition of MasalaPOS checks GitHub for new versions, downloads them in the
 background, and installs them when an admin chooses, never in the middle of service. Demo and
 development builds do not update themselves; Settings says so.
@@ -31,13 +33,8 @@ MasalaPOS takes a **pre-update backup** automatically the first time the new ver
 Releases are published to GitHub Releases on `vaibhavforeal/Restaurant-Billing-System`.
 
 1. Raise `version` in `package.json` (for example `0.8.0` for a release, `0.8.1` for a hotfix).
-2. In PowerShell, set the release key and a GitHub token with permission to create releases:
-   ```powershell
-   $env:MASALAPOS_LICENSE_PUBLIC_KEY = Get-Content 'C:\secure\license-public.pem' -Raw
-   $env:GH_TOKEN = '<token>'
-   ```
-3. For online installer activation set MASALAPOS_LICENSE_SERVICE_URL to the approved HTTPS endpoint. Leave it unset for offline activation. Run the [distribution checks](demo-and-kitchen.md) with the same configuration and verify the installer on a clean Windows PC before publishing.
-4. Build and upload:
+2. Complete the [production release checklist](production-release.md) through pilot sign-off. Set GH_TOKEN through the build machine's secret store with permission to create releases.
+3. Choose the release channel. Both commands rebuild, check the signed files and launch the packaged app before upload.
    - **Stable release**: `npm run release:stable`. It uploads as a **draft**; check it, then publish
      it on GitHub. Restaurants on both channels then receive it.
    - **Patch (hotfix)**: `npm run release:patch`. It is published at once as a **pre-release**,
