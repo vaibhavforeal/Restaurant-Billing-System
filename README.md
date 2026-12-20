@@ -4,7 +4,7 @@
 **MasalaPOS** is the licensed customer app with a fresh restaurant setup and
 Basic/Pro activation. They have separate installers, app identities and data.
 Use `npm run package:demo` or `npm run package:commercial` (requires your public
-license verification key). Customer builds go to `dist/commercial`; demo builds
+license verification key and Windows code signing). Follow the [production release checklist](docs/operations/production-release.md). Customer builds go to `dist/commercial`; demo builds
 go to `dist/demo`. See [distribution and licensing](docs/operations/commercial-licensing.md).
 
 **Zomato setup and reconciliation:** Open **Zomato** to save restaurant connection
@@ -148,7 +148,7 @@ npm run typecheck
 npm run dev           # server (:4100) + Vite UI (:5173) with hot reload
 npm run dev:desktop   # the real thing: Electron window + server + built UI
 npm run package:demo  # standalone sample-data demo installer
-# Set MASALAPOS_LICENSE_PUBLIC_KEY before npm run package:commercial
+npm run smoke:release # Windows QA only, generates an unsigned test installer
 ```
 
 To open the internal development build on Windows, double-click `Start MasalaPOS.cmd`
@@ -165,9 +165,9 @@ the dependencies successfully and the prebuilt SQLite binary passed all tests.
 That fallback skips Electron's download; run `node node_modules/electron/install.js`
 before using `dev:desktop`. The browser/server development path works without it.
 
-The customer installer is written to `dist/commercial/MasalaPOS-Setup-0.7.0.exe`.
+The customer installer is written to `dist/commercial/MasalaPOS-Setup-<version>.exe`.
 `package:win` aliases `package:commercial`; both require the public verification
-key. `package:dir` creates the same licensed app without an installer. Development
+key and Windows signing credentials. `package:dir` creates the same licensed app without an installer. Development
 builds are for internal use and cannot pass the installer edition check.
 
 Version 0.7.0 adds inventory costing (weighted-average ingredient costs, dish costing and a

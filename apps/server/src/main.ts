@@ -39,6 +39,7 @@ try {
   }
   restoreDatabase(dataDir);
   if (process.env["MASALAPOS_RESTORE"]) restoreDatabase(dataDir, resolve(process.env["MASALAPOS_RESTORE"]));
+  const localSmoke = process.env["MASALAPOS_PACKAGE_SMOKE"] === "1" && !existsSync(join(dataDir, "masalapos.db"));
   db = openDb(join(dataDir, "masalapos.db"));
   const backups = new Backups(db, dataDir);
   const version = process.env["MASALAPOS_APP_VERSION"] ?? "development";
@@ -87,9 +88,9 @@ try {
   if (demo) await seedDemo(app);
   // The customer installer activates the PC before installing; its licence is applied here, before any counter connects.
   if (licensing) adoptStagedActivation(app.licensing, licensing.installationId, (message) => app.log.warn(message));
-  await app.listen({ host: "0.0.0.0", port });
+  await app.listen({ host: localSmoke ? "127.0.0.1" : "0.0.0.0", port });
   // Billing never waits on the licensing service: this only fetches in the background and logs failures.
-  if (!demo) stopRenewals = app.licensing.startRenewalChecks((message) => app.log.warn(message));
+  if (!demo && !localSmoke) stopRenewals = app.licensing.startRenewalChecks((message) => app.log.warn(message));
   if (captainTls) {
     try {
       if (captainTls.port === port) throw new Error("Captain HTTPS must use a different port from the desktop POS");

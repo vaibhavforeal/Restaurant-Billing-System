@@ -15,6 +15,8 @@ const demo = typeof __MASALAPOS_DEMO__ !== "undefined" && __MASALAPOS_DEMO__;
 const commercial = typeof __MASALAPOS_COMMERCIAL__ !== "undefined" && __MASALAPOS_COMMERCIAL__;
 if (demo) { app.setName("MasalaPOS Demo"); app.setPath("userData", join(app.getPath("appData"), "masalapos-demo")); }
 
+// The release smoke runner supplies a fresh Chromium profile and an isolated store.
+const smoke = commercial && app.isPackaged && process.env["MASALAPOS_PACKAGE_SMOKE"] === "1";
 const here = dirname(fileURLToPath(import.meta.url));
 const port = demo ? "4110" : process.env["MASALAPOS_PORT"] ?? "4100";
 const url = `http://127.0.0.1:${port}`;
@@ -58,6 +60,7 @@ else {
   }
   async function failure(message: string) {
     if (errorShown || quitting || recovering) return;
+    if (smoke) { writeLog(message); app.quit(); return; }
     errorShown = true;
     const { response } = await dialog.showMessageBox({ type: "error", title: "MasalaPOS needs attention", message,
       detail: `Your data is in ${dataDir}. See server.log for details.`, buttons: ["Retry", "Open data folder", "Restore backup", "Quit"], cancelId: 3 });
@@ -195,12 +198,31 @@ else {
         { type: "separator" }, { role: "quit" },
       ] }, { role: "viewMenu" }]));
     }
-    window.once("ready-to-show", showWindow);
+    if (!smoke) window.once("ready-to-show", showWindow);
     window.webContents.setWindowOpenHandler(({ url: target }) => { if (/^https?:\/\//.test(target)) void shell.openExternal(target); return { action: "deny" }; });
     window.webContents.on("will-navigate", (event, target) => { if (!target.startsWith(url + "/") && target !== url) event.preventDefault(); });
     window.on("close", (event) => { if (!quitting) { event.preventDefault(); window?.hide(); } });
     // Paint the self-contained splash before starting the server; no blank window or CDN dependency.
     await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(startupDocument())}`);
+    if (smoke) {
+      startServer();
+      // The watchdog loads this URL only after checking the utility process instance ID.
+      const probe = setInterval(async () => {
+        if (quitting || window?.webContents.getURL() !== url + "/") return;
+        try {
+          const rendered = await window.webContents.executeJavaScript('Boolean(document.querySelector("#root input, #root button"))');
+          if (!rendered || quitting) return;
+          const response = await fetch(url + "/api/needs-setup", { signal: AbortSignal.timeout(3000) });
+          if (!response.ok || quitting) return;
+          const setup = await response.json();
+          clearInterval(probe);
+          const build = JSON.parse(readFileSync(join(here, "build-info.json"), "utf8"));
+          writeFileSync(join(dataDir, "smoke.json"), JSON.stringify({ version: app.getVersion(), setup, build }));
+          app.quit();
+        } catch { /* The renderer may still be navigating. The runner enforces a deadline. */ }
+      }, 500);
+      return;
+    }
     if (!demo && app.isPackaged && process.env["MASALAPOS_DISABLE_AUTOSTART"] !== "1" && !existsSync(join(dataDir, "desktop-initialized"))) {
       app.setLoginItemSettings({ openAtLogin: true });
       appendFileSync(join(dataDir, "desktop-initialized"), "1");

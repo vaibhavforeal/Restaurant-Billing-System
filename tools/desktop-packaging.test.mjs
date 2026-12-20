@@ -94,6 +94,23 @@ test("installer guard accepts only the matching demo/customer edition", (t) => {
   }
 });
 
+test("signed packages reject stale or QA licensing settings", t => {
+  const f = fixture(t, "commercial");
+  f.context.packager.config.forceCodeSigning = true;
+  const previous = process.env;
+  try {
+    process.env = { ...env, WIN_CSC_LINK: "fixture.pfx" };
+    assert.throws(() => verifyDesktopPackage(f.context), /differs from the signing environment/);
+    f.writeInfo({ serviceUrl: "" });
+    f.writeScript({ serviceUrl: "" });
+    verifyDesktopPackage(f.context);
+    f.writeInfo({ serviceUrl: "", verificationKeyFingerprint: "a".repeat(64) });
+    assert.throws(() => verifyDesktopPackage(f.context), /differs from the signing environment/);
+  } finally {
+    process.env = previous;
+  }
+});
+
 test("installer guard rejects legacy stages and customer builds without a key", (t) => {
   const f = fixture(t, "commercial");
   f.writeInfo({ verificationKeyFingerprint: null });

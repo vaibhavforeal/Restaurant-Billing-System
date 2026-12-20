@@ -1,4 +1,5 @@
 appId: in.masalapos.pos
+forceCodeSigning: true
 productName: MasalaPOS
 directories:
   app: build/desktop/commercial
