@@ -1,3 +1,6 @@
+import { hasBarHistory } from "./bar-report.js";
+import { createHash } from "node:crypto";
+import { moduleActive } from "./modules.js";
 import { CashMovementCreate, DayClose, ShiftOpen, localDateKey, uuidv7, type Database } from "@masalapos/domain";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -5,9 +8,13 @@ import { priorRequest } from "./client-ref.js";
 import { httpError } from "./http-error.js";
 import { dayBounds, dayEndReport } from "./reports.js";
 import { reportRange } from "./sales-reports.js";
-import { businessToday, dayStartHour } from "./business-day.js";
+import { businessToday, dayStartHour } from "./business-day.js";
 import { tradingShift } from "./cash-custody.js";
 import { authedUser, userCan } from "./auth.js";
+
+function reviewKey(report: ReturnType<typeof dayEndReport>) {
+  return createHash("sha256").update(JSON.stringify(report)).digest("hex");
+}
 
 type Recipient = Parameters<typeof authedUser>[1];
 interface Handover {
@@ -210,9 +217,11 @@ export function registerShifts(app: FastifyInstance): void {
     return { from, to, shifts: rows.map((row) => shiftJson(db, row)) };
   });
 
+  const canReadStock = (req: FastifyRequest) => userCan(req.user, "stock.read") && moduleActive(db, "inventory");
+
   app.get("/api/day-close", { preHandler: app.requirePermission("reports.read") }, async (req) => {
     const { date } = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(req.query);
-    return dayCloseState(date ?? businessToday(db));
+    return dayCloseState(date ?? businessToday(db), canReadStock(req));
   });
 
   app.post("/api/day-close", { preHandler: app.requirePermission("reports.close_day") }, async (req, reply) => {
@@ -234,20 +243,36 @@ export function registerShifts(app: FastifyInstance): void {
       if (problems.length) throw httpError(409, `Before closing ${body.date}: ${problems.join("; ")}.`, "day_open");
       const [start, end] = dayBounds(db, body.date);
       const shifts = (db.prepare("SELECT * FROM shifts WHERE opened_at >= ? AND opened_at < ? ORDER BY opened_at").all(start, end) as ShiftRow[]).map((row) => shiftJson(db, row));
+      const dayEnd = dayEndReport(db, body.date, true);
+      if (body.barReview) {
+        if (!canReadStock(req) || !userCan(req.user, "reports.read")) throw httpError(403, "Report and inventory access required.");
+        if (!dayEnd.bar?.stock || body.barReview !== reviewKey(dayEnd))
+          throw httpError(409, "Report changed. Review the new totals and counts.");
+        if (!dayEnd.bar.sales.some(s => s.sold) || !dayEnd.bar.stock.length || dayEnd.bar.stock.some(s => s.needsCount))
+          throw httpError(409, "Pilot sign-off requires live sales and final counts for all used stock.");
+        if (dayEnd.bar.stock.some(s => s.differences) && !body.note)
+          throw httpError(400, "Explain stock differences in the day-close note.");
+      }
       db.prepare("INSERT INTO day_closes (business_date, closed_at, closed_by, note, report_json, client_ref) VALUES (?, ?, ?, ?, ?, ?)")
-        .run(body.date, Date.now(), req.user.id, body.note || null, JSON.stringify({ dayEnd: dayEndReport(db, body.date), shifts }), body.clientRef);
+        .run(body.date, Date.now(), req.user.id, body.note || null, JSON.stringify({ dayEnd, shifts, ...(body.barReview ? { barReview: body.barReview } : {}) }), body.clientRef);
       return true;
     })();
-    return reply.status(created ? 201 : 200).send(dayCloseState(body.date));
+    return reply.status(created ? 201 : 200).send(dayCloseState(body.date, canReadStock(req)));
   });
 
   /** A date's close record (with the saved report), or what still blocks closing it. */
-  function dayCloseState(date: string) {
+  function dayCloseState(date: string, includeStock: boolean) {
     const row = db.prepare(`SELECT d.business_date AS date, d.closed_at AS closedAt, u.name AS closedByName, d.note, d.report_json
       FROM day_closes d JOIN users u ON u.id = d.closed_by WHERE d.business_date = ?`).get(date) as
       { date: string; closedAt: number; closedByName: string; note: string | null; report_json: string } | undefined;
-    if (!row) return { date, close: null, blockers: dayBlockers(db, date) };
+    if (!row) {
+      const preview = includeStock && hasBarHistory(db) ? dayEndReport(db, date, true) : undefined;
+      return { date, close: null, blockers: dayBlockers(db, date),
+        ...(preview?.bar ? { preview, reviewKey: reviewKey(preview) } : {}) };
+    }
     const { report_json, ...close } = row;
-    return { date, close: { ...close, report: JSON.parse(report_json) }, blockers: null };
+    const report = JSON.parse(report_json);
+    if (!includeStock && report.dayEnd?.bar) delete report.dayEnd.bar.stock;
+    return { date, close: { ...close, report }, blockers: null };
   }
 }

@@ -10,7 +10,9 @@ describe("modules", () => {
 
   it("follows the plan and applies the owner's choices", () => {
     expect(planModules("basic")).toMatchObject({ kds: false, recipes: false, qrOrdering: false, crm: true, reservations: true });
-    expect(Object.values(planModules("pro")).every(Boolean)).toBe(true);
+    expect(MODULE_IDS.filter(id => !planModules("pro")[id])).toEqual(["barBilling"]);
+    expect(planModules("basic").barBilling).toBe(false);
+    expect(resolveModules("basic", { barBilling: true }).barBilling).toBe(true);
     expect(resolveModules("basic", { kds: true, reservations: false })).toMatchObject({ kds: true, reservations: false, crm: true });
     // The old plan flags still agree with the plans.
     expect(featuresFromModules(planModules("basic"))).toEqual(PLANS.basic.features);
@@ -30,8 +32,8 @@ describe("modules", () => {
 
   it("requires a complete module map in the licence", () => {
     expect(ModuleMapSchema.parse(allModules())).toEqual(allModules());
-    const { offers: _offers, ...legacy } = allModules();
-    expect(ModuleMapSchema.parse(legacy).offers).toBe(true);
+    const { offers: _offers, barBilling: _barBilling, ...legacy } = allModules();
+    expect(ModuleMapSchema.parse(legacy)).toMatchObject({ offers: true, barBilling: false });
     const { crm: _missing, ...partial } = allModules();
     expect(() => ModuleMapSchema.parse(partial)).toThrow();
     expect(() => ModuleMapSchema.parse({ ...allModules(), payroll: true })).toThrow();

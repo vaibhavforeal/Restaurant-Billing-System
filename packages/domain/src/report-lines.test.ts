@@ -50,7 +50,27 @@ describe("saveReportLines", () => {
     expect(sum(rows, "taxable")).toBe(38952);
     expect(sum(rows, "cgst")).toBe(974);
     expect(sum(rows, "sgst")).toBe(974);
-    for (const row of rows) expect(row.total).toBe(row.taxable + row.cgst + row.sgst);
+    for (const row of rows) {
+      expect(row.total).toBe(row.taxable + row.cgst + row.sgst);
+      expect(row.total).toBe(row.subtotal - row.discount);
+    }
+  });
+
+  it("keeps included prices exact when independently rounded tax and base shares disagree", () => {
+    bill([{ id: "dal", price: 8000, qty: 1, rate: 5 }, { id: "soda", price: 2500, qty: 1, rate: 5 }],
+      [{ rate: 5, taxable: 10000, cgst: 250, sgst: 250 }]);
+    expect(lines()).toMatchObject([
+      { id: "dal", total: 8000, taxable: 7620, cgst: 190, sgst: 190 },
+      { id: "soda", total: 2500, taxable: 2380, cgst: 60, sgst: 60 },
+    ]);
+  });
+
+  it("never gives a one-paisa line a negative base when the group has two paise of GST", () => {
+    bill(Array.from({length: 10}, (_, i) => ({ id: String(i), price: 1, qty: 1, rate: 28 })),
+      [{ rate: 28, taxable: 8, cgst: 1, sgst: 1 }]);
+    const rows = lines();
+    expect(rows.every(r => r.total === 1 && r.taxable >= 0 && r.cgst >= 0 && r.sgst >= 0)).toBe(true);
+    expect([sum(rows, "taxable"), sum(rows, "cgst"), sum(rows, "sgst")]).toEqual([8, 1, 1]);
   });
 
   it("adds up the offers that landed on one line", () => {

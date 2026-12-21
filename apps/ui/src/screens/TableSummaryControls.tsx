@@ -91,7 +91,7 @@ export function TableSummaryControls({ user, order, disabled, onSaved, onClose, 
     const rows: HoldDraftRow[] = JSON.parse(localStorage.getItem(draftKey) ?? "[]");
     if (!Array.isArray(rows)) throw new Error("Open Edit items to review this order's cart.");
     if (rows.length) {
-      const { order: saved } = await apiFetch<{ order: Order }>(`/api/orders/${order.id}/items`, { method: "POST", body: JSON.stringify({ items: punchItems(rows) }) });
+      const { order: saved } = await apiFetch<{ order: Order }>(`/api/orders/${order.id}/items`, { method: "POST", body: JSON.stringify({ items: punchItems(rows, message => window.confirm(message)) }) });
       const refs = new Set(rows.map((r) => r.clientRef));
       const current: HoldDraftRow[] = JSON.parse(localStorage.getItem(draftKey) ?? "[]");
       localStorage.setItem(draftKey, JSON.stringify(current.filter((r) => !refs.has(r.clientRef))));

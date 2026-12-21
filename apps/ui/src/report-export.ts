@@ -1,5 +1,5 @@
 import { toCsv } from "@masalapos/domain/csv";
-import type { TaxLine } from "@masalapos/domain";
+import type { BarReport, TaxLine } from "@masalapos/domain";
 import { paiseToRupees } from "./money";
 
 /** The day-end line for Zomato bills, whose GST Zomato pays under section 9(5). */
@@ -9,6 +9,7 @@ export const ZOMATO_SUPPLIES_LABEL = "Supplies under section 9(5) (GST paid by Z
 export const NO_GST_SALES_LABEL = "Sales without GST";
 
 export interface DayEndReport {
+  bar?: BarReport;
   date: string;
   timezone: string;
   sales: {
@@ -26,6 +27,7 @@ export interface DayEndReport {
   /** Zomato payments received this day: money Zomato still owes, not cash in the drawer. */
   zomatoReceivablePaise: number;
   /** Gross value of the restaurant's own bills issued this day without GST: Zomato bills are not counted, and credit notes are not subtracted. */
+  alcohol?: { basePaise: number; taxPaise: number; creditBasePaise: number; creditTaxPaise: number };
   noGstSalesPaise: number;
   /** Zomato bills issued this day: supplies under section 9(5), whose GST Zomato pays. Kept out of `taxes` and `net.taxablePaise`. */
   zomatoSuppliesPaise: number;
@@ -46,7 +48,7 @@ export function netTaxes(gross: TaxLine[], credited: TaxLine[]): TaxLine[] {
 export function dayEndCsv(report: DayEndReport): string {
   type Cell = string | number;
   const rows: Cell[][] = [["Business date", "Server timezone", "Section", "Metric", "GST rate (%)", "Value", "Unit"]];
-  const row = (section: string, metric: string, value: number, unit: "INR" | "count", rate: number | "" = "") => {
+  const row = (section: string, metric: string, value: number, unit: string, rate: number | "" = "") => {
     rows.push([report.date, report.timezone, section, metric, rate, value, unit]);
   };
   const amount = (section: string, metric: string, paise: number, rate: number | "" = "") => {
@@ -100,6 +102,42 @@ export function dayEndCsv(report: DayEndReport): string {
   const netPay = "Net payments received (after refunds)";
   for (const mode of ["cash", "upi", "card"]) amount(netPay, mode.toUpperCase(), report.netPayments.find((p) => p.mode === mode)?.amountPaise ?? 0);
   amount(netPay, "Total received", report.netPayments.reduce((sum, payment) => sum + payment.amountPaise, 0));
+  if (report.bar) {
+    row("Bar", "Open tabs", report.bar.openTabs, "count");
+    row("Bar", "Unsent servings", report.bar.pendingServings, "count");
+    row("Bar", "Unpaid bills", report.bar.unpaidBills, "count");
+    for (const s of report.bar.sales) {
+      const label = `Bar · ${s.name} · ${s.profile}`;
+      row(label, "Sold", s.sold, "count");
+      row(label, "Credited", s.credited, "count");
+      amount(label, "Gross sales", s.grossPaise);
+      amount(label, "Credits", s.creditPaise);
+      amount(label, "Net base", s.basePaise);
+      amount(label, "Net tax", s.taxPaise);
+      amount(label, "Net sales", s.grossPaise-s.creditPaise);
+    }
+    for (const s of report.bar.stock ?? []) {
+      const label = "Bar stock · " + s.name;
+      row(label, "Bar sold", s.sold, s.unit);
+      row(label, "Outlet waste", s.waste, s.unit);
+      row(label, "Returned", s.returned, s.unit);
+      row(label, "Expected", s.expected, s.unit);
+      if (s.counted !== null) {
+        row(label, "Last count", s.counted, s.unit);
+        row(label, "Variance", s.variance, s.unit);
+      }
+      row(label, "Count differences", s.differences, "count");
+      row(label, "Needs count", s.needsCount, "count");
+    }
+  }
+  if (report.alcohol) {
+    const a = report.alcohol;
+    amount("Alcohol", "Sales before tax", a.basePaise);
+    amount("Alcohol", "Tax", a.taxPaise);
+    amount("Alcohol", "Credits before tax", a.creditBasePaise);
+    amount("Alcohol", "Tax credited", a.creditTaxPaise);
+    amount("Alcohol", "Net alcohol tax", a.taxPaise - a.creditTaxPaise);
+  }
   amount("Bills issued without GST", NO_GST_SALES_LABEL, report.noGstSalesPaise);
   // Never money received, and not the restaurant's own taxable value: always on their own two rows.
   amount("Zomato", ZOMATO_SUPPLIES_LABEL, report.zomatoSuppliesPaise);

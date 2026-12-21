@@ -65,6 +65,8 @@ export function registerOrderSummary(app: FastifyInstance) {
       const dineIn = body.orderTypeId === "dine_in";
       const chosen = dineIn ? null : takeawayOrderType(db, body.orderTypeId);
       if (!dineIn) assertModuleActive(db, "takeaway");
+      if (!dineIn && db.prepare("SELECT 1 FROM order_items WHERE order_id = ? AND bar_station_id IS NOT NULL AND status != 'cancelled'").get(id))
+        throw httpError(409, "Bar drinks must stay on a dine-in table.");
       if (row.type === "dine_in" && dineIn) throw httpError(409, "Use Move table to change this order's table.");
       if (db.prepare("SELECT 1 FROM kots WHERE order_id = ?").get(id)) throw httpError(409, "Order type cannot change after a KOT. Finish this order with its current type.");
       if (linkedTableIds(db, id).length || db.prepare("SELECT 1 FROM orders WHERE merged_into = ?").get(id)) throw httpError(409, "A merged order must keep its current type.");

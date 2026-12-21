@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { EscPos, CHARS_PER_LINE } from "./escpos.js";
 
 describe("EscPos", () => {
+  it("prints the serving separator as a single ASCII column", () => {
+    expect(Buffer.from(new EscPos().text("Small · 30 ml").bytes()).toString("ascii")).toBe("Small - 30 ml");
+  });
+
   it("init sends ESC @", () => {
     const pos = new EscPos();
     const buf = pos.init().bytes();

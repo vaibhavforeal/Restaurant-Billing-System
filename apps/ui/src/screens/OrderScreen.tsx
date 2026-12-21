@@ -98,6 +98,7 @@ export function OrderScreen({ user, orderId, onBack, onOpenOrder, quickBilling =
   const cartItems = useRef<HTMLDivElement>(null);
   const menuSearch = useRef<HTMLInputElement>(null);
   const menuResults = useRef<HTMLDivElement>(null);
+  const [barChange, setBarChange] = useState<{ item: OrderItem; keep: number } | null>(null);
   const [noteEditor, setNoteEditor] = useState<{ clientRef: string; name: string; note: string; savedItemId?: string } | null>(null);
   /** The combo whose slots staff are choosing before it goes in the cart. */
   const [addonGroupsByProduct, setAddonGroupsByProduct] = useState<Record<string, AddonPickerGroup[]>>({});
@@ -210,17 +211,17 @@ export function OrderScreen({ user, orderId, onBack, onOpenOrder, quickBilling =
       pricePaise: priceForTier(prod, current.priceTier),
       variants: prod.variants.map((variant) => ({ ...variant, pricePaise: priceForTier(variant, current.priceTier) })),
     })));
-    setSelectedCat((cur) => cur ?? catalog.categories.filter((x) => x.isActive)[0]?.id ?? null);
+    setSelectedCat(cur => cur === "all" || catalog.categories.some(c => c.id === cur && c.isActive) ? cur : catalog.categories.find(c => c.isActive)?.id ?? null);
   }
 
   async function reload() {
     const revision = ++reloadRevision.current;
-    let loaded: [{ order: Order }, { categories: Category[] }, { products: Product[] }, { captains: Array<{ id: string; name: string }> }, { groups: AddonGroup[] }];
+    let loaded: [{ order: Order }, { categories: Category[] }, { products: Product[]; barProducts?: Product[] }, { captains: Array<{ id: string; name: string }> }, { groups: AddonGroup[] }];
     try {
       loaded = await Promise.all([
         apiFetch<{ order: Order }>(`/api/orders/${orderId}`),
         apiFetch<{ categories: Category[] }>("/api/categories"),
-        apiFetch<{ products: Product[] }>("/api/products"),
+        apiFetch<{ products: Product[]; barProducts?: Product[] }>("/api/products?bar=1"),
         apiFetch<{ captains: Array<{ id: string; name: string }> }>("/api/captains"),
         apiFetch<{ groups: AddonGroup[] }>("/api/addon-groups"),
       ]);
@@ -239,7 +240,12 @@ export function OrderScreen({ user, orderId, onBack, onOpenOrder, quickBilling =
     const catalog = { addonGroups: addons.groups, categories: c.categories, products: p.products, captains: staff.captains };
     saveOrderCopy(user.id, o.order); saveCatalogCopy(user.id, catalog);
     setCopyAt(null);
-    show(o.order, catalog);
+    // Keep the shared offline food catalogue free of test drinks and takeaway leakage.
+    const drinks = o.order.type === "dine_in" ? p.barProducts ?? [] : [];
+    const barCategories = [...new Map(drinks.map(d => [d.categoryId, {
+      id: d.categoryId, name: "Bar · " + d.barCategory, isActive: true, sortOrder: 0,
+    }])).values()];
+    show(o.order, { ...catalog, categories: [...catalog.categories, ...barCategories], products: [...catalog.products, ...drinks] });
   }
 
   // Hold orders turned off: release cart rows held earlier, or every punch of this cart would be refused.
@@ -349,11 +355,12 @@ export function OrderScreen({ user, orderId, onBack, onOpenOrder, quickBilling =
     const product = products.find((value) => value.id === productId);
     if (!product?.isActive || product.isSoldOut) { setError("This dish is unavailable for new orders."); return; }
     if (product.addonOnly) { setError("This product can only be added under a dish."); return; }
+    if (product.barCategory && !variantId) { setError("Select a serving size."); return; }
     const groups = addonGroupsByProduct[productId] ?? [];
     if (groups.length && addonPicks === undefined) { setAddonPicking({ productId, variantId, name, pricePaise, picks: [] }); return; }
     const problem = addonPickProblem(groups, addonPicks ?? []);
     if (problem) { setError(problem); return; }
-    if (addRowsToDraft([{ productId, variantId, name, pricePaise, qty: 1, ...combo, ...(addonPicks ? { addonPicks, addons: pickedAddons(groups, addonPicks) } : {}) }])) setMessage("");
+    if (addRowsToDraft([{ productId, variantId, name, pricePaise, qty: 1, ...(product.minimumAge ? { minimumAge: product.minimumAge } : {}), ...combo, ...(addonPicks ? { addonPicks, addons: pickedAddons(groups, addonPicks) } : {}) }])) setMessage("");
   }
 
   /** Puts dishes in the cart together (one tap, or Repeat last order); false when nothing could be added. */
@@ -409,7 +416,7 @@ export function OrderScreen({ user, orderId, onBack, onOpenOrder, quickBilling =
     const already = laneState().punchedRefs;
     const fresh = current.filter((d) => !already.has(d.clientRef));
     if (!fresh.length) return { saved: current.length > 0 };
-    const items = punchItems(fresh);
+    const items = punchItems(fresh, message => window.confirm(message));
     if (!saveDraft(current)) throw new Error("Cart could not be saved");
     const result = await queued({ path: `/api/orders/${orderId}/items`, body: { items }, label: `Add ${items.length} ${items.length === 1 ? "item" : "items"}`, draftKey });
     setDraft(readDraft());
@@ -481,6 +488,7 @@ export function OrderScreen({ user, orderId, onBack, onOpenOrder, quickBilling =
       void run(() => cancelSaved(item, {}));
     } else if (item.status === "sent") {
       if (!userCan(user, "orders.cancel_sent")) return;
+      if (item.barPolicy) { setBarChange({ item, keep: 0 }); return; }
       const reason = window.prompt(`Cancel ${item.name}?\nReason (required):`);
       if (!reason?.trim()) return;
       void run(() => cancelSaved(item, { reason: reason.trim() }));
@@ -495,6 +503,7 @@ export function OrderScreen({ user, orderId, onBack, onOpenOrder, quickBilling =
   /** Change a sent item's note, or (admin/cashier) cut its quantity. The removed units are cancelled with the reason. */
   function editSentItem(item: OrderItem) {
     if (actionLock.current || billingLock.current || item.status !== "sent") return;
+    if (item.barPolicy) { setBarChange({ item, keep: item.qty }); return; }
     const canCut = userCan(user, "orders.cancel_sent");
     let qty = item.qty;
     if (canCut && item.qty > 1) {
@@ -527,10 +536,10 @@ export function OrderScreen({ user, orderId, onBack, onOpenOrder, quickBilling =
 
   function sendToKitchen() {
     void run(async () => {
-      const sent = await sendPending("Send to kitchen");
-      if (sent.saved) setMessage(sent.none ? `Items saved on this device · ${WHEN_BACK}` : "Saved on this device · the kitchen ticket prints when the connection returns");
+      const sent = await sendPending(sendLabel);
+      if (sent.saved) setMessage(sent.none ? `Items saved on this device · ${WHEN_BACK}` : "Saved on this device · the ticket prints when the connection returns");
       else if (sent.none) setMessage("Order saved. No items are waiting for a kitchen ticket.");
-      else setMessage(`Sent to kitchen · ${sent.kots} ${sent.kots === 1 ? "ticket" : "tickets"}${sent.printErrors.length ? `. Not printed: ${sent.printErrors.join("; ")}` : ""}`);
+      else setMessage(`Sent ${barPending ? ticketLabel : "to kitchen"} · ${sent.kots} ${sent.kots === 1 ? "ticket" : "tickets"}${sent.printErrors.length ? `. Not printed: ${sent.printErrors.join("; ")}` : ""}`);
     });
   }
 
@@ -705,6 +714,17 @@ export function OrderScreen({ user, orderId, onBack, onOpenOrder, quickBilling =
     return [{ productId, variantId: size.id, name: `${dish.name} (${size.name})`, pricePaise: size.pricePaise }];
   });
   const activeProducts = withPopularFirst(products.filter((p) => !p.addonOnly && (selectedCat === "all" || p.categoryId === selectedCat) && `${p.name} ${p.variants.map((v) => v.name).join(" ")}`.toLocaleLowerCase().includes(query)), popularIds);
+  const separateDrinks = lines.filter(i => i.alcohol && i.barPolicy?.separateInvoices && i.status !== "cancelled");
+  const needsSeparateBill = order.status === "open" && separateDrinks.length > 0 && lines.some(i => !i.alcohol && i.status !== "cancelled");
+  const barTab = lines.some(i => i.bar && i.status !== "cancelled") || draft.some(d => d.productId.startsWith("bar:"));
+  const barTest = lines.some(i => i.bar && !i.barPolicy && i.status !== "cancelled") ||
+    draft.some(d => d.productId.startsWith("bar:") && !d.variantId?.startsWith("live:"));
+  const barPending = lines.some(i => i.bar && i.status === "pending" && !i.held) ||
+    draft.some(d => d.productId.startsWith("bar:") && !d.held);
+  const foodPending = sendableLines(order.items, products).some(i => !i.bar) ||
+    draft.some(d => !d.held && !d.productId.startsWith("bar:") && cartRowForKitchen(d, products));
+  const ticketLabel = barPending ? foodPending ? "KOT + BOT" : "BOT" : "KOT";
+  const sendLabel = barPending ? foodPending ? "Send to kitchen and bar" : "Send to bar" : "Send to kitchen";
   const hasSentItems = order.items.some((i) => i.status === "sent");
   const canCancelOrder = order.status === "open" && !hasSentItems;
   const total = order.items.filter((i) => i.status !== "cancelled").reduce((sum, i) => sum + i.pricePaise * i.qty, 0);
@@ -819,7 +839,11 @@ export function OrderScreen({ user, orderId, onBack, onOpenOrder, quickBilling =
           <div className="menu-heading"><h3>Menu</h3><span>{PRICE_TIER_LABELS[order.priceTier]} prices · {activeProducts.length} dishes</span></div>
           <div className="search-field"><Icon name="search" size={16} /><input ref={menuSearch} autoFocus={!captain} aria-label="Search menu" placeholder={captain ? "Search dishes or variants" : "Search items · Enter to add"} value={search} onChange={(e) => { setSearch(e.target.value); if (e.target.value) setSelectedCat("all"); }} onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return;
-            if (event.key === "Enter") { event.preventDefault(); menuResults.current?.querySelector<HTMLButtonElement>("button.menu-card:not(:disabled)")?.click(); }
+            if (event.key === "Enter") {
+              event.preventDefault();
+              const first = menuResults.current?.querySelector<HTMLButtonElement>("button.menu-card:not(:disabled)");
+              if (first?.dataset.bar) first.focus(); else first?.click();
+            }
             if (event.key === "Escape") { event.preventDefault(); setSearch(""); }
           }} /></div>
           <div className="menu-view-controls" role="group" aria-label="Menu view">
@@ -833,14 +857,16 @@ export function OrderScreen({ user, orderId, onBack, onOpenOrder, quickBilling =
           {categories.map((category) => <button key={category.id} title={category.name} aria-pressed={selectedCat === category.id} onClick={() => setSelectedCat(category.id)}>{category.name}</button>)}
         </div>
         <div className="menu-results" ref={menuResults} role="region" tabIndex={0} aria-label="Menu items"><div className="menu-grid">{activeProducts.flatMap((p) => {
-          const variants = p.variants.filter((v) => v.isActive);
+          const variants = p.variants.filter(v => v.isActive && (!p.barCategory || !query ||
+            (p.name + " " + v.name).toLocaleLowerCase().includes(query)));
           const isPopular = popular.has(p.id);
           function card(key: string, pricePaise: number, onAdd: () => void, portion?: string, portionLabel = portion) {
             const price = `₹${paiseToRupees(pricePaise)}`;
-            return <button key={key} className={`menu-card${p.isSoldOut ? " sold-out" : ""}${isPopular ? " popular" : ""}`} disabled={p.isSoldOut || locked}
+            return <button key={key} data-bar={p.barCategory} className={`menu-card${p.isSoldOut ? " sold-out" : ""}${isPopular ? " popular" : ""}`} disabled={p.isSoldOut || locked}
               aria-label={portionLabel ? `${p.isSoldOut ? "Sold out:" : "Add"} ${p.name}, ${portionLabel}, ${price}` : undefined} onClick={onAdd}>
               <div className="menu-card-top">
-                <span className={`veg-indicator ${p.isVeg ? "" : "non-veg"}`}>{p.isVeg ? "VEG" : "NON-VEG"}</span>
+                {p.barCategory ? <span className="menu-popular-label">BAR{!p.barLive && " · TEST"}</span> :
+                  <span className={`veg-indicator ${p.isVeg ? "" : "non-veg"}`}>{p.isVeg ? "VEG" : "NON-VEG"}</span>}
                 {isPopular && <span className="menu-popular-label">Popular</span>}
                 {p.isSoldOut && <span className="menu-sold-out-label">Sold out</span>}
               </div>
@@ -850,13 +876,29 @@ export function OrderScreen({ user, orderId, onBack, onOpenOrder, quickBilling =
             </button>;
           }
           if (p.kind === "combo") return [card(p.id, p.pricePaise, () => chooseCombo(p), "Combo", "combo")];
+          if (p.barCategory && !variants.length) return [];
           if (variants.length) return variants.map((v) => card(`${p.id}.${v.id}`, v.pricePaise, () => addToDraft(p.id, v.id, `${p.name} (${v.name})`, v.pricePaise), v.name));
           return [card(p.id, p.pricePaise, () => addToDraft(p.id, null, p.name, p.pricePaise))];
         })}</div>
         {!activeProducts.length && <div className="empty-state"><Icon name="search" size={32} /><h3>No menu items found</h3></div>}</div>
       </section>}
       <aside className="order-cart" id="order-cart" aria-label="Current order">
-        <div className="cart-heading"><h3>Current order <span>{itemCount} {itemCount === 1 ? "item" : "items"}</span></h3><Icon name={order.type === "dine_in" ? "tables" : "bag"} size={17} /></div>
+        {needsSeparateBill && <div>
+          <p>Send all drinks, then split the tab. Bill and settle each tab separately.</p>
+          <button className="primary" disabled={locked || !!draft.length || !!lane.entries.length || separateDrinks.some(i => i.status !== "sent")}
+            onClick={() => void run(async () => {
+              const itemIds = separateDrinks.map(i => i.id).sort();
+              const key = "alcohol:" + itemIds.join(",");
+              const clientRef = transferRefs.current.get(key) ?? uuid();
+              transferRefs.current.set(key, clientRef);
+              const result = await apiFetch<{ order: Order; alcoholOrder: Order }>(`/api/orders/${order.id}/separate-alcohol`,
+                { method: "POST", body: JSON.stringify({ itemIds, clientRef }) });
+              transferRefs.current.delete(key);
+              setOrder(result.order);
+              setMessage("Alcohol moved to tab " + result.alcoholOrder.splitLabel + ". Bill this tab, then open the alcohol tab from Tables.");
+            })}>Separate alcohol invoice</button>
+        </div>}
+        <div className="cart-heading"><h3>{barTab ? "Running tab" : "Current order"} <span>{itemCount} {itemCount === 1 ? "item" : "items"}</span></h3><Icon name={order.type === "dine_in" ? "tables" : "bag"} size={17} /></div>
         {useOrderControls && <TableSummaryControls key={order.id} user={user} order={order} disabled={locked}
           onHoldOrder={() => void holdOrder()}
           onBusyChange={(value) => { actionLock.current = value; setPending(value); }}
@@ -874,13 +916,13 @@ export function OrderScreen({ user, orderId, onBack, onOpenOrder, quickBilling =
             {showHold && cartRowForKitchen(d, products) && !(useOrderControls && d.held) && <button className="cart-hold" aria-pressed={!!d.held} title={d.held ? `Release ${d.name} for the next KOT` : `Hold ${d.name} back from the kitchen`} aria-label={`${d.held ? "Release" : "Hold"} ${d.name}`} disabled={locked || queuedRefs.has(d.clientRef)} onClick={() => updateDraft(d.clientRef, { held: !d.held })}>{d.held ? "Held" : "Hold"}</button>}
             <button className="cart-remove" title={"Remove " + d.name} aria-label={"Remove " + d.name} disabled={locked || queuedRefs.has(d.clientRef)} onClick={() => removeDraft(d.clientRef)}>×</button>
             {useOrderControls && d.held && <button className="order-held-banner" aria-label={`Release ${d.name}`} disabled={locked || queuedRefs.has(d.clientRef)} onClick={() => updateDraft(d.clientRef, { held: false })}><Icon name="pause" size={16} />Item on hold. Tap here to release</button>}
-            {queuedRefs.has(d.clientRef) && <small className="cart-row-notice">{lane.kitchenRefs.has(d.clientRef) ? "Saved · goes to the kitchen when back online" : "Saved to send"}</small>}
+            {queuedRefs.has(d.clientRef) && <small className="cart-row-notice">{lane.kitchenRefs.has(d.clientRef) ? "Saved · sends when back online" : "Saved to send"}</small>}
           </div>)}
         </div>}
         {lines.length > 0 && <div className="cart-section">
           <h3>{captain ? "Saved items" : "Punched items"}</h3>
           {lines.map((item) => <div className="cart-row saved-row" key={item.id} style={{ opacity: item.status === "cancelled" ? .5 : 1 }}>
-            <div className="saved-item-name"><strong className={item.addonOfItemId ? "addon-line" : ""}>{item.addonOfItemId ? "+ " : ""}{item.qty} × {item.name}</strong>{isComboLine(order.items, item) && <small className="cart-combo-contents">{comboContents(order.items, item).join(", ")}</small>}<span className={`status ${item.held && item.status === "pending" ? "held" : itemStatus(item)}`}>{item.held && item.status === "pending" ? "held" : itemStatus(item)}</span>{item.note && <small>{item.note}</small>}{item.cancelReason && <small className="danger-text">Cancelled: {item.cancelReason}</small>}{lane.itemActions.has(item.id) ? <small className="cart-row-notice">{lane.itemActions.get(item.id)} · saved</small> : item.clientRef && lane.kitchenRefs.has(item.clientRef) && <small className="cart-row-notice">Kitchen send saved</small>}</div>
+            <div className="saved-item-name"><strong className={item.addonOfItemId ? "addon-line" : ""}>{item.addonOfItemId ? "+ " : ""}{item.qty} × {item.name}</strong>{item.bar && item.kotId && <small>BOT #{order.kots.find(k => k.id === item.kotId)?.kotNo}{!item.barPolicy && " · TEST"}</small>}{isComboLine(order.items, item) && <small className="cart-combo-contents">{comboContents(order.items, item).join(", ")}</small>}<span className={`status ${item.held && item.status === "pending" ? "held" : itemStatus(item)}`}>{item.held && item.status === "pending" ? "held" : itemStatus(item)}</span>{item.note && <small>{item.note}</small>}{item.cancelReason && <small className="danger-text">Cancelled: {item.cancelReason}</small>}{lane.itemActions.has(item.id) ? <small className="cart-row-notice">{lane.itemActions.get(item.id)} · saved</small> : item.clientRef && lane.kitchenRefs.has(item.clientRef) && <small className="cart-row-notice">Kitchen send saved</small>}</div>
             {useOrderControls && order.status === "open" && item.status === "pending" && !item.addonOfItemId && <QtyStepper name={item.name} value={item.qty} disabled={locked || lane.itemActions.has(item.id)} onChange={(qty) => { if (qty !== item.qty) void run(() => updatePendingItem(item.id, { qty })); }} />}
             <span className="pos-money">₹{paiseToRupees(item.pricePaise * item.qty)}{useOrderControls && <small>₹{paiseToRupees(item.pricePaise)} each</small>}</span>
             {useOrderControls && order.status === "open" && item.status === "pending" && <button className="saved-item-note" aria-label={`Note for ${item.name}`} disabled={locked || lane.itemActions.has(item.id)} onClick={() => setNoteEditor({ clientRef: item.id, savedItemId: item.id, name: item.name, note: item.note ?? "" })}><Icon name="note" size={14} />{item.note ? "Edit notes" : "Add notes"}</button>}
@@ -898,13 +940,14 @@ export function OrderScreen({ user, orderId, onBack, onOpenOrder, quickBilling =
         </div>}
         {message && <p className="captain-message" role="status"><Icon name="check" size={16} />{message}</p>}
         <div className="cart-total">{useOrderControls && <p className="order-total-count">Total number of items <strong>{itemCount}</strong></p>}<div><span>Items subtotal</span><span>₹{paiseToRupees(total + draftTotal)}</span></div>{order.status === "open" && draft.length > 0 && <p>Includes ₹{paiseToRupees(draftTotal)} in cart</p>}</div>
-        {order.status === "open" && (captain ? <div className="cart-actions captain-send"><button className="primary button-icon" {...shortcutProps("send_kitchen")} title={shortcut("send_kitchen", "Save items and send to kitchen")} onClick={sendToKitchen} disabled={locked || !canSendKitchen}><Icon name="kitchen" size={16} />{pending ? "Saving & sending…" : "Send to kitchen"}</button>{showFire && <button className="fire-held" disabled={locked} onClick={fireAll}>Fire all held ({held.count})</button>}</div> : <div className="cart-actions">
+        {order.status === "open" && (captain ? <div className="cart-actions captain-send"><button className="primary button-icon" {...shortcutProps("send_kitchen")} title={shortcut("send_kitchen", sendLabel)} onClick={sendToKitchen} disabled={locked || !canSendKitchen}><Icon name="kitchen" size={16} />{pending ? "Saving & sending…" : sendLabel}</button>{showFire && <button className="fire-held" disabled={locked} onClick={fireAll}>Fire all held ({held.count})</button>}</div> : <div className="cart-actions">
           {(useOrderControls || (!isQuick && draft.length > 0)) && <button className="primary" {...shortcutProps("save_items")} title={shortcut("save_items", "Save draft items to order")} onClick={punch} disabled={locked || !draft.length}>{shortcut("save_items", useOrderControls ? "Save order" : "Punch")}</button>}
-          {!isQuick && <button className="primary soft button-icon" {...shortcutProps("send_kitchen")} title={shortcut("send_kitchen", "Save items and send to kitchen")} onClick={sendToKitchen} disabled={locked || !canSendKitchen}><Icon name="kitchen" size={15} />{shortcut("send_kitchen", "KOT")}</button>}
+          {!isQuick && <button className="primary soft button-icon" {...shortcutProps("send_kitchen")} title={shortcut("send_kitchen", sendLabel)} onClick={sendToKitchen} disabled={locked || !canSendKitchen}><Icon name="kitchen" size={15} />{shortcut("send_kitchen", ticketLabel)}</button>}
           {showFire && <button className="fire-held" disabled={locked} onClick={fireAll}>Fire all held ({held.count})</button>}
           {!useOrderControls && canCancelOrder && <button className="text-button" onClick={cancelOrder} disabled={locked}>Cancel order</button>}
         </div>)}
-        {!captain && userCan(user, "bills.create") && <BillingPanel checkoutLabel={useOrderControls ? "Checkout" : undefined} role={user.role} order={order} hasDraft={draft.length > 0} onChanged={reload} onPrepare={isQuick ? prepareCheckout : undefined} heldCount={held.count} onFireHeld={async () => { if ((await fireHeld()).saved) throw new Error(SAVED_NOT_BILLED); await reload(); }} disabled={pending} onGoToTables={order.type === "dine_in" ? () => { if (canLeave()) onBack(); } : undefined} onClosed={() => { if (canLeave()) onBack(); }} onBusyChange={(value) => { billingLock.current = value; setBillingBusy(value); }} />}
+        {barTest && <p className="table-order-blocker">Bar test tab · Cancel test drinks before checkout.</p>}
+        {!barTest && !captain && userCan(user, "bills.create") && <BillingPanel checkoutLabel={useOrderControls ? "Checkout" : undefined} role={user.role} order={order} hasDraft={draft.length > 0} onChanged={reload} onPrepare={isQuick ? prepareCheckout : undefined} heldCount={held.count} onFireHeld={async () => { if ((await fireHeld()).saved) throw new Error(SAVED_NOT_BILLED); await reload(); }} disabled={pending} onGoToTables={order.type === "dine_in" ? () => { if (canLeave()) onBack(); } : undefined} onClosed={() => { if (canLeave()) onBack(); }} onBusyChange={(value) => { billingLock.current = value; setBillingBusy(value); }} />}
         {isQuick && order.status === "settled" && onNextTakeaway && <button className="primary next-takeaway" {...shortcutProps("takeaway")} title={shortcut("takeaway", "Next takeaway")} disabled={locked} onClick={() => { if (canLeave()) onNextTakeaway(); }}>Next takeaway</button>}
         </div>
       </aside>
@@ -933,6 +976,41 @@ export function OrderScreen({ user, orderId, onBack, onOpenOrder, quickBilling =
         </form>;
       })()}
     </WorkspaceDialog>
+    {barChange && <WorkspaceDialog open title={barChange.item.name} onClose={() => setBarChange(null)} busy={locked}>
+      <form className="bar-stock-form" onSubmit={event => {
+        event.preventDefault();
+        const fields = new FormData(event.currentTarget);
+        const { item, keep } = barChange;
+        const removing = keep < item.qty;
+        const removed = removing ? { reason: String(fields.get("reason")).trim(), barDisposition: fields.get("disposition"), expectedQty: item.qty } : {};
+        const note = String(fields.get("note") ?? "").trim() || null;
+        if (!removing && note === item.note) { setBarChange(null); return; }
+        const path = "/api/order-items/" + item.id + (keep ? "/edit-sent" : "/cancel");
+        const body = keep ? { clientRef: uuid(), ...removed, ...(removing ? { qty: keep } : {}), note, print: true } : removed;
+        setBarChange(null);
+        void run(async () => {
+          const result = await queued<{ printError?: string }>({ path, body, lane: orderId, label: "Change " + item.name });
+          setMessage(!result ? "Drink change saved · " + WHEN_BACK : result.printError ?? "Bar ticket updated.");
+        });
+      }}>
+        {userCan(user, "orders.cancel_sent") && <label>Servings to keep on the tab
+          <select value={barChange.keep} onChange={e => setBarChange({ ...barChange, keep: Number(e.target.value) })}>
+            {Array.from({ length: barChange.item.qty + 1 }, (_, qty) => <option value={qty} key={qty}>{qty || "0 · Cancel all"}</option>)}
+          </select></label>}
+        {barChange.keep > 0 && <label>Bar instructions<input name="note" maxLength={200} defaultValue={barChange.item.note ?? ""} /></label>}
+        {barChange.keep < barChange.item.qty && <>
+          <label>Removed servings ({barChange.item.qty - barChange.keep})
+            <select required name="disposition" defaultValue="">
+              <option value="">Choose what happened</option>
+              <option value="unpoured">Unpoured · No stock change</option>
+              <option value="wasted" disabled={!userCan(user, "stock.manage")}>Poured and discarded · Record waste</option>
+            </select></label>
+          {!userCan(user, "stock.manage") && <p>A stock manager must cancel poured drinks.</p>}
+          <label>Reason<input name="reason" maxLength={200} required /></label>
+        </>}
+        <button className="primary" disabled={locked}>{barChange.keep ? "Save changes" : "Cancel drinks"}</button>
+      </form>
+    </WorkspaceDialog>}
     <WorkspaceDialog open={noteEditor !== null} title={`Cooking note${noteEditor ? ` · ${noteEditor.name}` : ""}`} onClose={() => setNoteEditor(null)} busy={locked} className="captain-dialog captain-note-dialog">
       {noteEditor && <form onSubmit={(event) => { event.preventDefault(); if (locked || queuedRefs.has(noteEditor.clientRef)) return;
         if (noteEditor.savedItemId) { const { savedItemId, note } = noteEditor; void run(async () => { await updatePendingItem(savedItemId, { note: note.trim() || null }); setNoteEditor(null); }); }

@@ -1,4 +1,5 @@
 import { AddonPickError, ComboPickError, effectiveGstRate, resolveAddonPicks, resolveComboPicks, uuidv7, type Database, type PriceTier } from "@masalapos/domain";
+import { retainBarReferences, type BarSnapshot } from "./bar-orders.js";
 import { httpError } from "./http-error.js";
 import { rowPrice, type PriceRow } from "./pricing.js";
 import { readGstSettings } from "./gst-settings.js";
@@ -6,6 +7,7 @@ import { comboGroups } from "./combos.js";
 import { addonGroupsFor } from "./addon-groups.js";
 
 export interface ItemRequest {
+  verifiedMinimumAge?: number | undefined;
   productId: string;
   variantId: string | null;
   qty: number;
@@ -17,6 +19,7 @@ export interface ItemRequest {
 
 /** An order line ready to save. A combo's `components` become its ₹0 item lines, each for one combo. */
 export interface PricedItem {
+  bar?: BarSnapshot;
   productId: string;
   variantId: string | null;
   name: string;
@@ -89,7 +92,10 @@ export function insertOrderItem(db: Database, orderId: string, item: PricedItem,
   const insert = db.prepare(`INSERT INTO order_items (id, order_id, client_ref, product_id, variant_id, name_snapshot, price_paise_snapshot,
     gst_rate_snapshot, qty, note, guest_request_id, parent_item_id, held, addon_of_item_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const id = uuidv7();
+  if (item.bar) retainBarReferences(db, item);
   insert.run(id, orderId, ref.clientRef, item.productId, item.variantId, item.name, item.pricePaise, item.gstRate, item.qty, item.note, ref.guestRequestId ?? null, null, ref.held ? 1 : 0, null);
+  if (item.bar) db.prepare("UPDATE order_items SET bar_station_id = ?, bar_snapshot = ? WHERE id = ?")
+    .run(item.bar.stationId, JSON.stringify(item.bar), id);
   // A combo's items follow its line's hold; only the line carries the flag.
   for (const component of item.components) {
     insert.run(uuidv7(), orderId, null, component.productId, component.variantId, component.name, 0, item.gstRate, component.qty * item.qty, item.note, null, id, 0, null);

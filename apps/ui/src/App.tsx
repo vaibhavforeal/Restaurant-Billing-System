@@ -204,7 +204,7 @@ function StaffApp() {
           {page.name === "order" && <OrderScreen key={page.orderId} user={user} captain={captain} orderId={page.orderId} onBack={onBack} onOpenOrder={onOpenOrder} quickBilling={canQuickBill} onHold={() => { releaseHeldTakeaway(user.id, page.orderId); onBack(); }} onNextTakeaway={() => go({ name: "takeaway" })} />}
           {page.name === "kitchen" && <KitchenRoute user={user} onNavigate={go} />}
           {page.name === "offers" && user.role === "admin" && userCan(user, "integrations.configure") && userCan(user, "integrations.read") && <Catalog initialOffers />}
-          {page.name === "catalog" && userCan(user, "catalog.manage") && <Catalog />}
+          {page.name === "catalog" && userCan(user, "catalog.manage") && <Catalog canManageBar={userCan(user, "settings.manage")} />}
           {page.name === "users" && userCan(user, "users.manage") && <section aria-label="Users">
             <div className="tabs" role="group" aria-label="User pages">
               <button aria-pressed={!page.section} onClick={() => go({ name: "users" })}>Staff accounts</button>

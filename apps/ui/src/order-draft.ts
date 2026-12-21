@@ -8,6 +8,7 @@ export interface DraftItem {
   pricePaise: number;
   qty: number;
   note: string;
+  minimumAge?: number;
   comboPicks?: string[];
   addonPicks?: string[];
   addons?: AddonSnapshot[];

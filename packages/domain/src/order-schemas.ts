@@ -65,6 +65,7 @@ export const OrderItemsAdd = z.object({
         variantId: z.string().min(1).nullable().default(null),
         qty: z.number().int().min(1).max(99),
         note: z.string().trim().max(200).optional(),
+        verifiedMinimumAge: z.number().int().min(1).max(120).optional(),
         /** The options chosen for a combo's slots. */
         comboPicks: ComboPicks.optional(),
         /** The add-on option ids picked for the dish. */
@@ -85,6 +86,8 @@ export const OrderItemUpdate = z.object({
 export type OrderItemUpdateInput = z.infer<typeof OrderItemUpdate>;
 
 export const ItemCancel = z.object({
+  expectedQty: z.number().int().positive().optional(),
+  barDisposition: z.enum(["unpoured", "wasted"]).optional(),
   reason: z.string().trim().min(1).max(200).optional(),
 });
 export type ItemCancelInput = z.infer<typeof ItemCancel>;
@@ -94,6 +97,8 @@ export type ItemCancelInput = z.infer<typeof ItemCancel>;
  * item sent on its own ticket. A quantity cut needs a reason. `print` is the staff's answer when the setting is "ask".
  */
 export const SentItemEdit = z.object({
+  expectedQty: z.number().int().positive().optional(),
+  barDisposition: z.enum(["unpoured", "wasted"]).optional(),
   clientRef: z.string().min(8).max(64),
   qty: z.number().int().min(1).max(99).optional(),
   note: z.string().trim().max(200).nullable().optional(),

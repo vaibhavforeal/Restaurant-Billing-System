@@ -20,6 +20,9 @@ export interface Variant extends ItemPrices {
 }
 
 export interface Product extends ItemPrices {
+  barCategory?: string;
+  barLive?: boolean;
+  minimumAge?: number;
   id: string;
   categoryId: string;
   name: string;
@@ -213,6 +216,9 @@ export interface TableInfo {
 }
 
 export interface OrderItem {
+  bar?: boolean;
+  barPolicy?: { separateInvoices?: boolean; rateBp: number; mode: "included" | "exclusive" };
+  alcohol?: boolean;
   id: string;
   clientRef: string | null;
   productId: string;
@@ -269,6 +275,8 @@ export interface Order {
 export interface Kot {
   id: string;
   kotNo: number;
+  bot?: boolean;
+  liveBar?: boolean;
   stationId: string;
   orderId: string;
   createdAt: number;
@@ -279,6 +287,8 @@ export interface Kot {
 export interface KotWithContext {
   id: string;
   kotNo: number;
+  bot?: boolean;
+  liveBar?: boolean;
   stationId: string;
   orderId: string;
   createdAt: number;

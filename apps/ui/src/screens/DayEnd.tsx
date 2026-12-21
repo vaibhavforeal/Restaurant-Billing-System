@@ -8,6 +8,7 @@ import { useAiStatus } from "../ai-status";
 import { summaryClipboardText } from "../ai-buttons";
 import { aiErrorText, aiRequestInit } from "../ask-chat";
 import { AiAnswerCard, AiThinking } from "./AskMasalaPOS";
+import { BarReview } from "./BarReview";
 import { businessToday } from "../sales-report";
 const money = (n: number) => `₹${paiseToRupees(n)}`;
 export function DayEnd({ initialDate }: { initialDate?: string | undefined }) {
@@ -65,6 +66,7 @@ export function DayEnd({ initialDate }: { initialDate?: string | undefined }) {
     {message && <p role="status">{message}</p>}
     {report && <>
       <div className="sales-range-caption day-end-caption"><span>{report.date} · Server timezone: {report.timezone}</span></div>
+      <BarReview report={report} />
       <div className="pos-report-grid"><section><h3>Bills issued on this date</h3>
       <dl className="pos-totals">
         <dt>Number of bills</dt><dd>{report.sales.billCount}</dd>
@@ -82,6 +84,11 @@ export function DayEnd({ initialDate }: { initialDate?: string | undefined }) {
         {report.taxes.map((t) => <tr key={t.gstRate}><td>{t.gstRate}%</td><td>{money(t.taxablePaise)}</td><td>{money(t.cgstPaise)}</td><td>{money(t.sgstPaise)}</td></tr>)}
       </tbody></table>
       <p>{ZOMATO_SUPPLIES_LABEL}: <strong>{money(report.zomatoSuppliesPaise)}</strong></p>
+      {report.alcohol && <section><h3>Alcohol</h3>
+        <p>Sales before tax {money(report.alcohol.basePaise)} · Tax {money(report.alcohol.taxPaise)}</p>
+        <p>Credits before tax {money(report.alcohol.creditBasePaise)} · Tax credited {money(report.alcohol.creditTaxPaise)}</p>
+        <p>Net alcohol tax <strong>{money(report.alcohol.taxPaise - report.alcohol.creditTaxPaise)}</strong></p>
+      </section>}
       <p>{NO_GST_SALES_LABEL}: <strong>{money(report.noGstSalesPaise)}</strong> <small>Gross value of bills issued without GST, before credit notes.</small></p>
       </section><section><h3>Payments received on this date</h3>
       <p>Includes payments for older bills. This can differ from today's issued sales.</p>

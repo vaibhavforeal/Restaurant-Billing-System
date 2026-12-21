@@ -2,12 +2,19 @@ import { cartRowForKitchen, kitchenLines } from "./combo-cart";
 import type { OrderItem, Product } from "./types";
 
 /** The parts of a cart row the hold-order helpers read (OrderScreen's DraftItem has these and more). */
-export interface HoldDraftRow { clientRef: string; productId: string; variantId: string | null; qty: number; note: string; comboPicks?: string[]; addonPicks?: string[]; addons?: Array<{ productId?: string }>; held?: boolean }
+export interface HoldDraftRow { minimumAge?: number; clientRef: string; productId: string; variantId: string | null; qty: number; note: string; comboPicks?: string[]; addonPicks?: string[]; addons?: Array<{ productId?: string }>; held?: boolean }
 
 /** A punch request's items for these cart rows. `held` goes only when set, so older hubs see the same body as before. */
-export function punchItems(rows: HoldDraftRow[]) {
+export function punchItems(rows: HoldDraftRow[], confirmAge?: (message: string) => boolean) {
+  const restricted = rows.filter(row => row.minimumAge);
+  for (const age of new Set(restricted.map(row => row.minimumAge))) {
+    const count = restricted.filter(row => row.minimumAge === age).reduce((sum, row) => sum + row.qty, 0);
+    if (!confirmAge?.(`Alcohol servings: ${count}. Have you verified that every recipient is at least ${age} years old?`))
+      throw new Error("Age check cancelled. Verify ages or remove the alcohol before sending.");
+  }
   return rows.map((row) => ({
     clientRef: row.clientRef,
+    ...(row.minimumAge ? { verifiedMinimumAge: row.minimumAge } : {}),
     productId: row.productId,
     variantId: row.variantId,
     qty: row.qty,

@@ -17,7 +17,7 @@ export const deviceJoinCodes: Migration = {
       return;
     }
     // The bar preview used v66 instead of the device registry. Install it before join codes.
-    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bar_tabs'").get()) devices.up(db);
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name IN ('bar_tabs','bar_settings')").get()) devices.up(db);
     db.exec(`
       CREATE TABLE device_join_codes (
         id TEXT PRIMARY KEY,

@@ -39,12 +39,14 @@ type PaymentDraft = { id: string; mode: "cash" | "upi" | "card"; amount: string;
 export function BillSummary({ value, compact = false, gst }: { value: BillTotals & { receipt?: Bill["receipt"] }; compact?: boolean; gst?: BillGst | undefined }) {
   const rates = billTaxRates(value, gst);
   // Nothing GST-related is shown for a bill issued without GST or one whose GST Zomato pays.
-  const noGst = gst !== undefined && !billChargesGst(gst);
+  const alcoholOnly = !!value.receipt?.alcohol && value.receipt.items.every(i => i.alcohol);
+  const noGst = alcoholOnly || (gst !== undefined && !billChargesGst(gst));
   // With GST added on the bill, CGST and SGST are lines of the sum rather than a note of what the total contains.
   const added = !noGst && gst?.gstMode === "exclusive";
   const includedPaise = value.cgstPaise + value.sgstPaise;
   const breakdown = <>
-    {gst && <p>{gstNote(gst)}</p>}
+    {value.alcohol && <p>Alcohol base {money(value.alcohol.taxablePaise)} · Alcohol tax {money(value.alcohol.taxPaise)}</p>}
+    {gst && !alcoholOnly && <p>{gstNote(gst)}</p>}
     {!noGst && <div style={{ overflowX: "auto" }}><table style={{ width: "100%", textAlign: "right", borderSpacing: "8px" }}>
       <thead><tr><th scope="col">GST rate</th><th scope="col">Taxable</th><th scope="col">CGST</th><th scope="col">SGST</th></tr></thead>
       <tbody>{rates.map((t) => <tr key={t.gstRate}><td>{t.gstRate}%</td><td>{money(t.taxablePaise)}</td><td>{money(t.cgstPaise)} ({t.gstRate / 2}%)</td><td>{money(t.sgstPaise)} ({t.gstRate / 2}%)</td></tr>)}</tbody>
@@ -52,10 +54,18 @@ export function BillSummary({ value, compact = false, gst }: { value: BillTotals
   </>;
   const offers = value.receipt?.offers ?? [];
   const otherDiscount = value.discountPaise - offers.reduce((sum, offer) => sum + offer.discountPaise, 0);
-  const amounts = <dl className="pos-totals"><dt>Subtotal</dt><dd>{money(value.subtotalPaise)}</dd>
+  const alcohol = value.alcohol ?? value.receipt?.alcohol;
+  const amounts = <dl className="pos-totals">
+    {alcohol && <><dt>{value.receipt?.barTaxes?.length ? "Other items" : "Restaurant items"}</dt><dd>{money(value.subtotalPaise - alcohol.subtotalPaise)}</dd>
+      <dt>Alcohol</dt><dd>{money(alcohol.subtotalPaise)}</dd></>}
+    <dt>Subtotal</dt><dd>{money(value.subtotalPaise)}</dd>
     {offers.map((offer, index) => <Fragment key={index}><dt>{offer.name}</dt><dd>−{money(offer.discountPaise)}</dd></Fragment>)}
     {(!offers.length || otherDiscount > 0) && <><dt>Discount</dt><dd>{money(otherDiscount)}</dd></>}
-    {(value.charges ?? []).map((c) => <Fragment key={c.kind}><dt>{chargeLabel(c)}</dt><dd>{money(c.amountPaise)}</dd></Fragment>)}{added && <><dt>CGST</dt><dd>{money(value.cgstPaise)}</dd><dt>SGST</dt><dd>{money(value.sgstPaise)}</dd></>}<dt>Round off</dt><dd>{money(value.roundingPaise)}</dd></dl>;
+    {(value.charges ?? []).map((c) => <Fragment key={c.kind}><dt>{chargeLabel(c)}</dt><dd>{money(c.amountPaise)}</dd></Fragment>)}{added && <><dt>CGST</dt><dd>{money(value.cgstPaise)}</dd><dt>SGST</dt><dd>{money(value.sgstPaise)}</dd></>}{alcohol && (alcohol.bands ?? [alcohol]).map(band =>
+      <Fragment key={band.rateBp}><dt>Alcohol tax {band.rateBp! / 100}% {alcohol.mode === "included" ? "(included)" : "(added)"}</dt>
+      <dd>{money(band.taxPaise)}</dd></Fragment>)}
+    {value.receipt?.barTaxes?.map(tax => <Fragment key={tax.lineId}><dt>{tax.name} {tax.rateBp / 100}%</dt><dd>{money(tax.amountPaise)}</dd></Fragment>)}
+    <dt>Round off</dt><dd>{money(value.roundingPaise)}</dd></dl>;
   const payable = <p className="payable"><span>Payable:</span><strong>{money(value.totalPaise)}</strong></p>;
   const includes = !noGst && !added && includedPaise > 0 && <p className="bill-includes-gst">Includes GST <strong>{money(includedPaise)}</strong></p>;
   return <div className={`bill-summary${compact ? " bill-summary-compact" : ""}`}>
@@ -423,6 +433,7 @@ export function BillingPanel({ order, hasDraft, onChanged, onPrepare, heldCount 
         {message && <p className="billing-message" role="status">{message}</p>}
         <div className={`billing-dialog-grid${totals ? "" : " billing-awaiting-preview"}`}>
           <div className="billing-review">
+            {totals?.alcohol && <p className="billing-note">Discounts, loyalty and service charges exclude alcohol.</p>}
             {totals && <BillSummary value={totals} compact gst={totals.receipt} />}
             {showServiceChargeBox({ billed: !!bill, open: order.status === "open", orderType: order.type, serviceDue, serviceCharge }) &&
               <label className="billing-check"><input type="checkbox" checked={serviceCharge} disabled={blocked} onChange={(e) => setServiceCharge(e.target.checked)} /> Service charge</label>}

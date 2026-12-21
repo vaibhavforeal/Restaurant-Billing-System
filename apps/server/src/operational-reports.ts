@@ -28,23 +28,23 @@ export function operationalReport(db: Database, kind: OperationalReportKind, ran
       // Issued lines by bill date, and credited lines (keyed by the bill line they credit) by credit-note date.
       const entries = `WITH entries AS (
           SELECT l.product_id, l.variant_id, l.name, l.category_id, l.category_name, l.bill_id, l.qty, l.subtotal_paise AS subtotal, l.discount_paise AS discount,
-            l.taxable_paise AS taxable, l.cgst_paise + l.sgst_paise AS gst, l.rounding_paise AS rounding, l.total_paise AS total, 0 AS creditQty, 0 AS credit
+            l.taxable_paise AS taxable, l.cgst_paise + l.sgst_paise AS gst, COALESCE(l.alcohol_tax_paise, 0) AS alcoholTax, l.rounding_paise AS rounding, l.total_paise AS total, 0 AS creditQty, 0 AS credit
           FROM bill_report_lines l JOIN bills b ON b.id = l.bill_id WHERE b.created_at >= ? AND b.created_at < ? AND l.parent_order_item_id IS NULL
           UNION ALL
-          SELECT l.product_id, l.variant_id, l.name, l.category_id, l.category_name, NULL, 0, 0, 0, 0, 0, 0, 0, cl.qty, cl.total_paise
+          SELECT l.product_id, l.variant_id, l.name, l.category_id, l.category_name, NULL, 0, 0, 0, 0, 0, 0, 0, 0, cl.qty, cl.total_paise
           FROM credit_note_lines cl JOIN credit_notes c ON c.id = cl.credit_note_id
           JOIN bill_report_lines l ON l.bill_id = c.bill_id AND l.order_item_id = cl.order_item_id
           WHERE c.created_at >= ? AND c.created_at < ?)`;
       const aggregates = `SUM(qty) AS qty, COUNT(DISTINCT bill_id) AS bills, SUM(subtotal) AS subtotal, SUM(discount) AS discount,
-        SUM(taxable) AS taxable, SUM(gst) AS gst, SUM(rounding) AS rounding, SUM(total) AS total,
+        SUM(taxable) AS taxable, SUM(gst) AS gst, SUM(alcoholTax) AS alcoholTax, SUM(rounding) AS rounding, SUM(total) AS total,
         SUM(creditQty) AS creditQty, SUM(credit) AS credit, SUM(qty) - SUM(creditQty) AS netQty, SUM(total) - SUM(credit) AS netTotal`;
       const items = query(`${entries} SELECT name, category_name AS category, ${aggregates} FROM entries
         GROUP BY product_id, variant_id, name, category_id, category_name ORDER BY netTotal DESC, name`, ...bounds, ...bounds);
       const categories = query(`${entries} SELECT category_name AS category, ${aggregates} FROM entries
         GROUP BY category_id, category_name ORDER BY netTotal DESC, category_name`, ...bounds, ...bounds);
-      const totals = { ...sum(items, ["qty", "subtotal", "discount", "taxable", "gst", "rounding", "total", "creditQty", "credit", "netQty", "netTotal"]),
+      const totals = { ...sum(items, ["qty", "subtotal", "discount", "taxable", "gst", "alcoholTax", "rounding", "total", "creditQty", "credit", "netQty", "netTotal"]),
         bills: query(`${entries} SELECT COUNT(DISTINCT bill_id) AS count FROM entries`, ...bounds, ...bounds)[0]!.count! };
-      const columns = [...salesColumns, column("creditQty", "Credited quantity", "quantity"), column("credit", "Credit notes", "money"),
+      const columns = [...salesColumns, ...(items.some(i => i.alcoholTax) ? [column("alcoholTax", "Alcohol tax", "money")] : []), column("creditQty", "Credited quantity", "quantity"), column("credit", "Credit notes", "money"),
         column("netQty", "Net quantity", "quantity"), column("netTotal", "Net sales", "money")];
       tables.push({ title: "Item sales", columns: [column("name", "Item / variant"), column("category", "Category"), ...columns], rows: items, totals: { name: "Total", ...totals } },
         { title: "Category sales", columns: [column("category", "Category"), ...columns], rows: categories, totals: { category: "Total", ...totals } });

@@ -1,0 +1,21 @@
+import { createPublicKey, createHash, verify } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import assert from "node:assert/strict";
+
+const [file, fingerprint, state, out] = process.argv.slice(2);
+assert(file && /^[a-f0-9]{64}$/i.test(fingerprint) && /^\d{2}$/.test(state), "Supply public key file, trusted fingerprint and two-digit state code");
+const raw = readFileSync(file,"utf8").trim();
+const der = Buffer.from(raw,"base64");
+assert(der.length === 44 && der.toString("base64") === raw && createHash("sha256").update(der).digest("hex") === fingerprint.toLowerCase(), "Wrong publisher");
+const key = createPublicKey({key:der,type:"spki",format:"der"});
+const feed = "https://portal.billnroll.in/v1/bar-regulations";
+const response = await fetch(feed+"/"+state+".json",{redirect:"error",signal:AbortSignal.timeout(10000)});
+assert(response.ok, "Publish a current calendar first");
+const body = await response.text();
+assert(Buffer.byteLength(body)<=65536, "Oversized bulletin");
+const {payload,signature} = JSON.parse(body);
+assert(key.asymmetricKeyType==="ed25519" && verify(null,Buffer.from(payload),key,Buffer.from(signature,"base64")), "Signature failed");
+const b = JSON.parse(payload), today = new Date(Date.now()+19800000).toISOString().slice(0,10);
+assert(b.stateCode===state && b.validFrom<=today && today<=b.validThrough, "No current bulletin for this state");
+console.log("Verified signed calendar",state,b.version);
+if (out) writeFileSync(out,"MASALAPOS_BAR_FEED="+feed+"\nMASALAPOS_BAR_PUBLIC_KEY="+raw+"\n",{flag:"wx"});

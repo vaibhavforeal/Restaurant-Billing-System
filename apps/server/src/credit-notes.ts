@@ -11,8 +11,8 @@ import { loadOrderJson } from "./mappers.js";
 import { creditNoteHtml, creditNoteSlip, type CreditNoteView } from "./print/credit-note.js";
 import { readProfile } from "@masalapos/print";
 
-interface MoneyRow { taxable_paise: number; cgst_paise: number; sgst_paise: number; rounding_paise: number; total_paise: number }
-const money = (r: MoneyRow): Money => ({ taxablePaise: r.taxable_paise, cgstPaise: r.cgst_paise, sgstPaise: r.sgst_paise, roundingPaise: r.rounding_paise, totalPaise: r.total_paise });
+interface MoneyRow { alcohol_tax_paise?: number | null; taxable_paise: number; cgst_paise: number; sgst_paise: number; rounding_paise: number; total_paise: number }
+const money = (r: MoneyRow): Money => ({ ...(r.alcohol_tax_paise != null ? { alcoholTaxPaise: r.alcohol_tax_paise } : {}), taxablePaise: r.taxable_paise, cgstPaise: r.cgst_paise, sgstPaise: r.sgst_paise, roundingPaise: r.rounding_paise, totalPaise: r.total_paise });
 
 export interface BillCredit {
   lines: BillLine[];
@@ -30,7 +30,7 @@ export interface BillCredit {
 /** Everything the credit math needs for one bill, read from the stored (immutable) lines and credit notes. */
 export function loadBillCredit(db: Database, billId: string): BillCredit {
   const lines = (db.prepare(`SELECT l.order_item_id, l.qty, l.name, l.category_id, l.category_name, oi.gst_rate_snapshot AS gst_rate,
-      l.taxable_paise, l.cgst_paise, l.sgst_paise, l.rounding_paise, l.total_paise, l.packaging_paise
+      l.alcohol_tax_paise, l.taxable_paise, l.cgst_paise, l.sgst_paise, l.rounding_paise, l.total_paise, l.packaging_paise
     FROM bill_report_lines l JOIN order_items oi ON oi.id = l.order_item_id
     WHERE l.bill_id = ? AND l.parent_order_item_id IS NULL ORDER BY l.order_item_id`).all(billId) as Array<MoneyRow & {
       order_item_id: string; qty: number; name: string; category_id: string | null; category_name: string; gst_rate: number; packaging_paise: number;
@@ -39,7 +39,7 @@ export function loadBillCredit(db: Database, billId: string): BillCredit {
       ...(r.category_id === "bar-drinks" ? { localTaxPaise: r.total_paise - r.taxable_paise } : {}) }));
 
   const credited: Record<string, Credited> = {};
-  const creditedRows = db.prepare(`SELECT cl.order_item_id, SUM(cl.qty) AS qty, SUM(cl.taxable_paise) AS taxable_paise, SUM(cl.cgst_paise) AS cgst_paise,
+  const creditedRows = db.prepare(`SELECT cl.order_item_id, SUM(cl.qty) AS qty, SUM(cl.alcohol_tax_paise) AS alcohol_tax_paise, SUM(cl.taxable_paise) AS taxable_paise, SUM(cl.cgst_paise) AS cgst_paise,
       SUM(cl.sgst_paise) AS sgst_paise, SUM(cl.rounding_paise) AS rounding_paise, SUM(cl.total_paise) AS total_paise
     FROM credit_note_lines cl JOIN credit_notes c ON c.id = cl.credit_note_id
     WHERE c.bill_id = ? GROUP BY cl.order_item_id`).all(billId) as Array<MoneyRow & { order_item_id: string; qty: number }>;
@@ -79,10 +79,14 @@ export function loadBillCreditNotes(db: Database, billId: string, billTotalPaise
   const charges = db.prepare(`SELECT cc.credit_note_id AS noteId, cc.kind, cc.label, cc.total_paise AS totalPaise
     FROM credit_note_charges cc JOIN credit_notes c ON c.id = cc.credit_note_id WHERE c.bill_id = ? ORDER BY cc.rowid`).all(billId) as Array<BillCreditNote["charges"][number] & { noteId: string }>;
 
+  const alcohol = new Map((db.prepare(`SELECT l.credit_note_id AS id, SUM(l.alcohol_tax_paise) AS alcoholTaxPaise,
+      SUM(l.taxable_paise) AS alcoholBasePaise FROM credit_note_lines l JOIN credit_notes c ON c.id = l.credit_note_id
+      WHERE c.bill_id = ? AND l.alcohol_tax_paise IS NOT NULL GROUP BY l.credit_note_id`).all(billId) as
+      Array<{ id: string; alcoholTaxPaise: number; alcoholBasePaise: number }>).map(({ id, ...amounts }) => [id, amounts]));
   const refundedQty: Record<string, number> = {};
   for (const l of lines) refundedQty[l.orderItemId] = (refundedQty[l.orderItemId] ?? 0) + l.qty;
   const creditNotes = notes.map((n): BillCreditNote => ({
-    ...n,
+    ...n, ...alcohol.get(n.id),
     refunds: refunds.filter((r) => r.noteId === n.id).map(({ mode, amountPaise, refNote }) => ({ mode, amountPaise, refNote })),
     lines: lines.filter((l) => l.noteId === n.id).map(({ orderItemId, name, qty, totalPaise }) => ({ orderItemId, name, qty, totalPaise })),
     charges: charges.filter((c) => c.noteId === n.id).map(({ kind, label, totalPaise }) => ({ kind, label, totalPaise })),
@@ -203,9 +207,9 @@ function writeCreditNote(db: Database, note: {
     .run(id, nextSequence(db, "credit_note_no"), nextCreditNoteNo(db, note.now), note.billId, note.kind, note.reason, t.taxablePaise, t.cgstPaise, t.sgstPaise, t.roundingPaise, t.totalPaise,
       note.requestedBy, note.approvedBy, note.now, note.clientRef, note.requestJson);
   const line = db.prepare(`INSERT INTO credit_note_lines (credit_note_id, order_item_id, name, category_id, category_name, gst_rate, qty,
-      taxable_paise, cgst_paise, sgst_paise, rounding_paise, total_paise) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      taxable_paise, cgst_paise, sgst_paise, rounding_paise, total_paise, alcohol_tax_paise) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   for (const l of note.draft.lines) {
-    line.run(id, l.orderItemId, l.name, l.categoryId, l.categoryName, l.gstRate, l.qty, l.taxablePaise, l.cgstPaise, l.sgstPaise, l.roundingPaise, l.totalPaise);
+    line.run(id, l.orderItemId, l.name, l.categoryId, l.categoryName, l.gstRate, l.qty, l.taxablePaise, l.cgstPaise, l.sgstPaise, l.roundingPaise, l.totalPaise, l.alcoholTaxPaise ?? null);
   }
   const charge = db.prepare("INSERT INTO credit_note_charges (credit_note_id, kind, label, gst_rate, amount_paise, taxable_paise, cgst_paise, sgst_paise, rounding_paise, total_paise) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   for (const c of note.draft.charges) charge.run(id, c.kind, c.label, c.gstRate, c.amountPaise, c.taxablePaise, c.cgstPaise, c.sgstPaise, c.roundingPaise, c.totalPaise);

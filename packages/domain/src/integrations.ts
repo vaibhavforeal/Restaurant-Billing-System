@@ -1,15 +1,16 @@
+import { moduleDef } from "./modules.js";
 import { z } from "zod";
 import type { Feature } from "./licensing.js";
 
 /** Static registry of integrations and add-ons the Marketplace can turn on or off. Only on/off state is stored (integration_state). */
-export type IntegrationId = "zomato" | "swiggy" | "kds" | "crm" | "dynamicReports" | "offers";
+export type IntegrationId = "zomato" | "swiggy" | "kds" | "crm" | "dynamicReports" | "offers" | "barBilling";
 export type IntegrationStatus = "available" | "coming_soon";
 
 export interface IntegrationDef {
   id: IntegrationId;
   name: string;
   description: string;
-  category: "delivery" | "kitchen" | "customers" | "insights";
+  category: "delivery" | "kitchen" | "customers" | "insights" | "billing";
   status: IntegrationStatus;
   /** Page the "Set up" action opens once the integration is on; null when there is nothing to configure yet. */
   setupPage: "zomato" | null;
@@ -71,6 +72,14 @@ export const INTEGRATIONS: readonly IntegrationDef[] = [
     name: "Offers",
     description: "Offers that apply on bills by themselves: buy X get Y, item and category discounts, and bill discounts above a minimum.",
     category: "customers",
+    status: "available",
+    setupPage: null,
+  },
+  {
+    id: "barBilling",
+    name: moduleDef("barBilling").name,
+    description: moduleDef("barBilling").description,
+    category: "billing",
     status: "available",
     setupPage: null,
   },

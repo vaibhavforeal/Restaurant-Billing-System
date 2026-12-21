@@ -28,7 +28,7 @@ export function cartRowForKitchen(row: { productId: string; comboPicks?: string[
  */
 export function kitchenLines(items: OrderItem[], catalog: Product[]): OrderItem[] {
   const kitchen = stationed(catalog);
-  return items.filter((item) => item.status === "pending" && !item.parentItemId && !item.addonOfItemId && (kitchen.has(item.productId)
+  return items.filter((item) => item.status === "pending" && !item.parentItemId && !item.addonOfItemId && (item.bar || kitchen.has(item.productId)
     || items.some((held) => (held.parentItemId === item.id || held.addonOfItemId === item.id) && held.status === "pending" && kitchen.has(held.productId))));
 }
 

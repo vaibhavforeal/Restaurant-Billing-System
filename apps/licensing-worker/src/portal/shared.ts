@@ -9,6 +9,7 @@ export const ROLE_NAMES: Record<Role, string> = { admin: "Admin", sales: "Sales"
 const PERMISSIONS = {
   "users.manage": ["admin"],
   "settings.manage": ["admin"],
+  "regulations.manage": ["admin"],
   "activity.read": ["admin"],
   "customers.read": ["admin", "sales", "accounts", "support"],
   "customers.write": ["admin", "sales"],

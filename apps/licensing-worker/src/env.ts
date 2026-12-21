@@ -27,6 +27,7 @@ export interface Env {
   RAZORPAY_KEY_SECRET: string;
   RAZORPAY_WEBHOOK_SECRET: string;
   LICENSE_SIGNING_KEY: string;
+  BAR_SIGNING_KEY?: string;
   /** Live sockets for support (chat pushes, remote access). Set by hosts that run a hub (apps/licensing-node); absent on Cloudflare for now. */
   LIVE?: LiveHub;
   /** TURN relay for remote sessions: comma-separated URLs (turn:host:3478?transport=udp,turns:host:5349) and the coturn static-auth-secret. */

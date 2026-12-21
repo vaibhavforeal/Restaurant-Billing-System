@@ -1,6 +1,7 @@
 {
   "name": "masalapos-licensing",
   "main": "src/index.ts",
+  "triggers": { "crons": ["*/15 * * * *"] },
   "compatibility_date": "2026-10-10",
   "d1_databases": [
     { "binding": "DB", "database_name": "masalapos-licensing", "database_id": "<set by wrangler d1 create>", "migrations_dir": "migrations" }

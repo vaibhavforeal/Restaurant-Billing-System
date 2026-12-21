@@ -1,0 +1,12 @@
+.bar-stock { min-width: 0; overflow: auto; }
+.bar-stock-head, .bar-stock-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.bar-stock-head { justify-content: space-between; }
+.bar-stock-scroll { overflow: auto; margin-block: 16px; }
+.bar-stock table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.bar-stock :is(th,td) { padding: 10px 8px; text-align: end; border-bottom: 1px solid var(--line); }
+.bar-stock tr > :first-child { text-align: start; min-width: 130px; }
+.bar-stock td .bar-stock-actions { justify-content: flex-end; min-width: 195px; }
+.bar-stock summary { cursor: pointer; font-weight: 600; }
+.bar-stock-form, .bar-stock-form label { display: grid; gap: 8px; }
+.bar-stock-form { gap: 14px; }
+.bar-stock-form input[type=checkbox] { width: auto; justify-self: start; }

@@ -23,7 +23,7 @@ export { stockJson, appendStockMove, consumeStock, reverseStock, returnPartialSt
 export { blendUnitCost, moveCostPaise, preGstPaise, dishCost, buildProfitReport, type ProfitLine, type StockCost, type DishPrice, type DishCost, type DishCostStatus, type StockCostChange } from "./costing.js";
 export { ROUND_OFF_MODES, roundTotal, type RoundOff } from "./round-off.js";
 export * from "./invoice-numbers.js";
-export { BuyerDetails, type BuyerDetailsInput, type ReceiptBuyer, BillPreview, BillCreate, BillSettle, BillPrint, calculateBill, chargeLabel, type ChargeKind, type ChargeInput, type ChargeLine, type BillCreateInput, type BillSettleInput, type TaxLine, type PaymentMode, type BillTotals, type ReceiptSnapshot, type ReceiptCustomer, type Bill, type BillCreditNote } from "./billing.js";
+export { BuyerDetails, type BuyerDetailsInput, type ReceiptBuyer, BillPreview, BillCreate, BillSettle, BillPrint, calculateBill, calculateMixedBill, type AlcoholSummary, chargeLabel, type ChargeKind, type ChargeInput, type ChargeLine, type BillCreateInput, type BillSettleInput, type TaxLine, type PaymentMode, type BillTotals, type ReceiptSnapshot, type ReceiptCustomer, type Bill, type BillCreditNote } from "./billing.js";
 export * from "./bill-print.js";
 export { gstinCheckChar, gstinProblem, isValidGstin } from "./gstin.js";
 export { ValidGstin, OptionalGstin } from "./gstin-schema.js";
@@ -68,6 +68,10 @@ export {
 } from "./printer-schemas.js";
 
 export * from "./pricing.js";
+export * from "./bar-menu.js";
+export * from "./bar-compliance.js";
+export * from "./bar-regulations.js";
+export type { BarReport } from "./bar-report.js";
 export { CloudBackupPreferences, type CloudBackupSettings, type CloudBackupState, type CloudBackupAccount, type CloudBackupStatus, type CloudBackupFile, type RestorePreview } from "./cloud-backups.js";
 export { ShiftOpen, CashMovementCreate, ShiftClose, DayClose } from "./shift-schemas.js";
 export { normalizePhone, CustomerCreate, CustomerUpdate, CustomerSlab, CustomerTypeCreate, CustomerTypeUpdate, LoyaltySettingsUpdate, LoyaltyTierCreate, LoyaltyTierUpdate, LoyaltyAdjust, OrderCustomerSet, FeedbackSubmit, bestSlabPercent, percentOf, pointsEarned, tierFor, daysUntilOccasion, addMonths, type SlabRule, type TierRule } from "./customers.js";

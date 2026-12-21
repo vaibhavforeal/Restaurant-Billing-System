@@ -24,6 +24,18 @@ describe("WebCrypto signing", () => {
     expect(LicenseClaims.parse(verifyLicenseSignature(envelope.trim(), publicPem))).toEqual(claims);
   });
 
+  it("sends the new module key only to outlets granted Bar Billing", async () => {
+    const { sign: webSign } = await webCryptoSigner(privatePem);
+    for (const enabled of [false, true]) {
+      const claims = buildClaims(request, { ...terms, modules: { barBilling: enabled } }, now);
+      const envelope = await encodeEnvelope(claims, webSign);
+      const raw = verifyLicenseSignature(envelope.trim(), publicPem);
+      expect(raw).toHaveProperty("modules");
+      expect((raw as { modules: Record<string, boolean> }).modules["barBilling"]).toBe(enabled || undefined);
+      expect(LicenseClaims.parse(raw).modules.barBilling).toBe(enabled);
+    }
+  });
+
   it("WebCrypto fingerprint matches the app's activation request fingerprint", async () => {
     const { fingerprint } = await webCryptoSigner(privatePem);
     expect(fingerprint).toBe(createHash("sha256").update(pair.publicKey.export({ type: "spki", format: "der" })).digest("hex"));

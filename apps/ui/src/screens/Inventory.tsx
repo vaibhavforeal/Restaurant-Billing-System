@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BarStock } from "./BarStock";
 import type { StockItem, StockMove, StockUnit } from "@masalapos/domain";
 import { apiFetch, session, type User } from "../api";
 import type { Product } from "../types";
@@ -16,8 +17,8 @@ import "../recipes.css";
 import { useModules } from "../modules";
 import { userCan } from "../permissions";
 
-type InventoryTab = "stock" | "recipes" | "prep" | "costing";
-const TAB_LABELS: Record<InventoryTab, string> = { stock: "Stock", recipes: "Recipes", prep: "Prep forecast", costing: "Dish costing" };
+type InventoryTab = "stock" | "bar" | "recipes" | "prep" | "costing";
+const TAB_LABELS: Record<InventoryTab, string> = { stock: "Stock", bar: "Bar stock", recipes: "Recipes", prep: "Prep forecast", costing: "Dish costing" };
 const UNITS: StockUnit[] = ["pcs", "kg", "g", "L", "ml"];
 const quantity = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 3 });
 const panel = { background: "var(--surface)", border: "1px solid var(--line)", borderRadius: "var(--radius-panel)", padding: "var(--space-6)", marginTop: "var(--space-4)" };
@@ -51,6 +52,14 @@ export function Inventory({ user }: { user: User }) {
   const [reloadInventory, setReloadInventory] = useState(0);
   const { status } = useLicense();
   const modules = useModules();
+  const barOn = modules.isActive("barBilling");
+  useEffect(() => {
+    if (!barOn && tab === "bar") {
+      setTab("stock");
+      setRecipeBusy(false);
+      setRecipeDirty(false);
+    }
+  }, [barOn, tab]);
   const recipesOn = modules.isActive("recipes");
   const canSeeCosts = userCan(user, "costs.read") && modules.isActive("costing");
   const [costData, setCostData] = useState<{ items: StockCost[]; totalValuePaise: number } | null>(null);
@@ -69,7 +78,10 @@ export function Inventory({ user }: { user: User }) {
   // Dish costing shows cost data, so only administrators get the tab (Basic plans see the upgrade prompt inside it).
   // The Recipes tab always shows (without the Recipes module it offers simple stock links); Dish costing needs its module.
   // Prep forecast works from sales and stock links, so everyone who can view stock gets it.
-  const tabs: InventoryTab[] = canSeeCosts ? ["stock", "recipes", "prep", "costing"] : ["stock", "recipes", "prep"];
+  const tabs: InventoryTab[] = ["stock"];
+  if (barOn) tabs.push("bar");
+  tabs.push("recipes", "prep");
+  if (canSeeCosts) tabs.push("costing");
   function canLeaveRecipe() {
     if (recipeBusy) return false;
     return !recipeDirty || window.confirm("Discard your unsaved recipe or stock-item changes?");
@@ -130,7 +142,8 @@ export function Inventory({ user }: { user: User }) {
     </div></div>
     {!connected && <p role="status">Reconnecting…</p>}
     {error && <div className="recipe-error"><p role="alert">{error}</p><button disabled={recipeBusy} onClick={() => setReloadInventory((value) => value + 1)}>Retry inventory load</button></div>}<p role="status">{tab === "stock" ? message : ""}</p>
-    {tab === "recipes" ? <div id="inventory-recipes-panel" role="tabpanel" aria-labelledby="inventory-recipes-tab">
+    {barOn && tab === "bar" ? <BarStock refresh={historyVersion} canManage={canManage && status?.canOperate === true}
+      onBusy={setRecipeBusy} onDirty={setRecipeDirty} /> : tab === "recipes" ? <div id="inventory-recipes-panel" role="tabpanel" aria-labelledby="inventory-recipes-tab">
       <RecipesWorkspace products={products} items={items} loading={loading} canManage={canManage && status?.canOperate === true} fullRecipe={recipesOn} refresh={recipeRefresh}
         onDirtyChange={setRecipeDirty} onBusyChange={setRecipeBusy} canLeave={canLeaveRecipe} onStockCreated={(item) => setItems((old) => [...old.filter((entry) => entry.id !== item.id), item].sort((a, b) => a.name.localeCompare(b.name)))} />
     </div> : tab === "prep" ? <div id="inventory-prep-panel" role="tabpanel" aria-labelledby="inventory-prep-tab">

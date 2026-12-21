@@ -21,6 +21,12 @@ export function freshAppWithFakeSink(options: Partial<Omit<ServerOptions, "db" |
   return { app, fake };
 }
 
+// Synthetic approval for isolated tests only.
+export const TEST_BAR_RULES = {
+  stateCode: "29", minimumAge: 23, licenceType: "TEST", licenceNo: "TEST-001", reviewReference: "Fixture",
+  validFrom: "2000-01-01", validThrough: "2099-12-31", opens: "00:00", closes: "24:00", dryDates: [], reviewed: true,
+};
+
 /** The restaurant details first-run setup requires. */
 export const SETUP_PROFILE = { restaurantName: "Cafe Test", address: "12 MG Road", city: "Bengaluru", stateCode: "29", pincode: "560001", phone: "9845012345" };
 /** The first admin, Asha: signs in as admin / admin-password and approves with PIN 1234. */

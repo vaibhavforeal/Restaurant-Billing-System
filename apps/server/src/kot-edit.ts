@@ -1,6 +1,7 @@
 import { SentItemEdit, returnPartialStock, uuidv7 } from "@masalapos/domain";
 import type { FastifyInstance } from "fastify";
 import { priorRequest } from "./client-ref.js";
+import { cancelBarStock } from "./bar-stock.js";
 import { httpError } from "./http-error.js";
 import { kotWithContextJson, loadOrderJson, type KotRow, type OrderItemRow, type OrderRow } from "./mappers.js";
 import { jobContext, printStationSlip } from "./print/station-slip.js";
@@ -55,6 +56,7 @@ export function registerKotEdits(app: FastifyInstance): void {
       if (item.addon_of_item_id || db.prepare("SELECT 1 FROM order_items WHERE addon_of_item_id = ? LIMIT 1").get(item.id)) {
         throw httpError(409, "A sent dish with add-ons cannot be edited. Cancel it and add it again.", "addon_line");
       }
+      if (body.expectedQty !== undefined && body.expectedQty !== item.qty) throw httpError(409, "Quantity changed. Review the bar ticket.");
       const newQty = body.qty ?? item.qty;
       const newNote = body.note === undefined ? item.note : body.note || null;
       if (newQty > item.qty) throw httpError(400, "To add more, add the dish again and send it to the kitchen");
@@ -71,7 +73,9 @@ export function registerKotEdits(app: FastifyInstance): void {
         db.prepare(`INSERT INTO order_items (id, qty, status, cancel_reason, cancelled_by, cancelled_at, client_ref, guest_request_id, ${columns.join(", ")})
           SELECT ?, ?, 'cancelled', ?, ?, ?, NULL, NULL, ${columns.join(", ")} FROM order_items WHERE id = ?`)
           .run(cancelledItemId, item.qty - newQty, reason, req.user.id, now, id);
-        stockIds = returnPartialStock(db, { orderItemId: id, cancelledItemId, currentQty: item.qty, removedQty: item.qty - newQty, actorId: req.user.id, note: reason ?? "KOT edit" });
+        stockIds = item.bar_station_id
+          ? cancelBarStock(db, cancelledItemId, req.user.id, userCan(req.user, "stock.manage"), body.barDisposition, body.reason!)
+          : returnPartialStock(db, { orderItemId: id, cancelledItemId, currentQty: item.qty, removedQty: item.qty - newQty, actorId: req.user.id, note: reason ?? "KOT edit" });
       }
       db.prepare("UPDATE order_items SET qty = ?, note = ? WHERE id = ?").run(newQty, newNote, id);
 
@@ -94,8 +98,8 @@ export function registerKotEdits(app: FastifyInstance): void {
     /** Queues the edit slip on the ticket's station printer. Returns whether a slip was queued; a render failure is reported, not thrown. */
     function printEditSlip(kot: KotRow, order: OrderRow, tableName: string | null, change: { name: string; oldQty: number; newQty: number; oldNote: string | null; newNote: string | null; reason: string | null; atMs: number }): boolean {
       const context = contextLine(order.type, tableName, order.split_label, order.zomato_order_id ?? null, order.order_type_name ?? null);
-      const slip = printStationSlip(app, kot.station_id, "edit", `Changed — KOT #${kot.kot_no} — ${jobContext(order, tableName)}`,
-        (target) => editSlip({ kotNo: kot.kot_no, context, ...change }, target.paperWidth, target.profile));
+      const slip = printStationSlip(app, kot.station_id, "edit", `Changed — ${kot.is_bot ? "BOT" : "KOT"} #${kot.kot_no} — ${jobContext(order, tableName)}`,
+        (target) => editSlip({ kotNo: kot.kot_no, bot: !!kot.is_bot, liveBar: !!kot.live_bar, context, ...change }, target.paperWidth, target.profile));
       printError = slip.error;
       return slip.queued;
     }

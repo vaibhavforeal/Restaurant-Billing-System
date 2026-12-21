@@ -27,6 +27,30 @@ describe("module controls", () => {
     expect(m["kds"]!.active).toBe(false);
   });
 
+  it("keeps Bar Billing off until granted and enabled, and requires active Inventory", async () => {
+    const { request } = await dev();
+    expect((await states(request))["barBilling"]).toMatchObject({ group: "addon", allowed: true, enabled: false, active: false });
+    expect((await request("GET", "/api/bar")).statusCode).toBe(409);
+    expect((await request("PUT", "/api/bar", {})).statusCode).toBe(409);
+    expect((await request("GET", "/api/bar/stock")).statusCode).toBe(409);
+    expect((await request("PATCH", "/api/integrations/barBilling", { enabled: true })).statusCode).toBe(200);
+    expect((await request("GET", "/api/bar")).json()).toMatchObject({ enabled: false, billing: null });
+    await request("PATCH", "/api/modules/inventory", { enabled: false });
+    expect((await states(request))["barBilling"]).toMatchObject({ enabled: true, active: false, reason: "Needs Inventory" });
+    expect((await request("GET", "/api/bar")).statusCode).toBe(409);
+    expect((await request("POST", "/api/bar/stock/unknown", {})).statusCode).toBe(409);
+  });
+
+  it.each([false, true])("enforces a separate Bar Billing grant on Pro (granted %s)", async granted => {
+    const outlet = await commercialApp("pro", granted ? { barBilling: true } : {});
+    app = outlet.app;
+    for (const url of ["/api/integrations/barBilling", "/api/modules/barBilling"]) {
+      const result = await app.inject({ method: "PATCH", url, headers: outlet.headers, payload: { enabled: true } });
+      expect(result.statusCode).toBe(granted ? 200 : 403);
+    }
+    expect((await app.inject({ method: "GET", url: "/api/bar", headers: outlet.headers })).statusCode).toBe(granted ? 200 : 403);
+  });
+
   it("lets an admin switch a module off and on again, and any signed-in role read the states", async () => {
     const { request, token } = await dev();
     const off = await request("PATCH", "/api/modules/reservations", { enabled: false });

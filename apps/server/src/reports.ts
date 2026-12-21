@@ -1,5 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { type Database } from "@masalapos/domain";
+import { barReport } from "./bar-report.js";
+import { userCan } from "./auth.js";
+import { moduleActive } from "./modules.js";
 import { z } from "zod";
 import { httpError } from "./http-error.js";
 import { businessBounds, businessToday, dayStartHour } from "./business-day.js";
@@ -20,12 +23,12 @@ export function dayBounds(db: Database, date: string): [number, number] {
 export function registerReports(app: FastifyInstance) {
   app.get("/api/reports/day-end", { preHandler: app.requirePermission("reports.read") }, async (req) => {
     const { date } = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(req.query);
-    return { report: dayEndReport(app.db, date ?? businessToday(app.db)) };
+    return { report: dayEndReport(app.db, date ?? businessToday(app.db), userCan(req.user, "stock.read") && moduleActive(app.db, "inventory")) };
   });
 }
 
 /** The day-end / GST report for one business date. Shared by the report screen and day close, which saves it. */
-export function dayEndReport(db: Database, date: string) {
+export function dayEndReport(db: Database, date: string, includeStock = false) {
   const bounds = dayBounds(db, date);
   // Gross figures are every bill issued this day (void ones too) and every payment received; voids and refunds
   // are credit notes subtracted on their own date, so a closed day never changes. One read transaction keeps
@@ -40,6 +43,15 @@ export function dayEndReport(db: Database, date: string) {
     // Zomato bills are supplies under section 9(5): Zomato pays their GST, so they are not the restaurant's own
     // taxable value. They stay out of the GST breakdown (and so net taxable) and are reported as one figure.
     // Bills issued while the restaurant charged no GST carry no tax either: they are reported as sales without GST.
+    const alcohol = db.prepare(`SELECT SUM(base) AS basePaise, SUM(tax) AS taxPaise, SUM(credit) AS creditBasePaise,
+      SUM(reversed) AS creditTaxPaise FROM (
+        SELECT l.taxable_paise AS base, l.alcohol_tax_paise AS tax, 0 AS credit, 0 AS reversed
+        FROM bill_report_lines l JOIN bills b ON b.id = l.bill_id
+        WHERE b.created_at >= ? AND b.created_at < ? AND l.alcohol_tax_paise IS NOT NULL
+        UNION ALL
+        SELECT 0, 0, l.taxable_paise, l.alcohol_tax_paise FROM credit_note_lines l JOIN credit_notes c ON c.id = l.credit_note_id
+        WHERE c.created_at >= ? AND c.created_at < ? AND l.alcohol_tax_paise IS NOT NULL
+      )`).get(...bounds, ...bounds) as { basePaise: number | null; taxPaise: number; creditBasePaise: number; creditTaxPaise: number };
     const taxes = db.prepare(`SELECT t.gst_rate AS gstRate, SUM(t.taxable_paise) AS taxablePaise,
       SUM(t.cgst_paise) AS cgstPaise, SUM(t.sgst_paise) AS sgstPaise FROM bill_taxes t JOIN bills b ON b.id = t.bill_id
       JOIN orders o ON o.id = b.order_id
@@ -56,7 +68,7 @@ export function dayEndReport(db: Database, date: string) {
       .get(...bounds) as { amountPaise: number }).amountPaise;
     // Credit notes on a no-GST bill reduce the total only: they have no taxable value or tax to give back.
     const credit = db.prepare(`SELECT COUNT(*) AS count,
-      COALESCE(SUM(CASE WHEN NOT ${NO_GST_BILL} THEN c.taxable_paise ELSE 0 END),0) AS taxablePaise,
+      COALESCE(SUM(CASE WHEN NOT ${NO_GST_BILL} THEN c.taxable_paise - COALESCE((SELECT SUM(l.taxable_paise) FROM credit_note_lines l WHERE l.credit_note_id = c.id AND l.alcohol_tax_paise IS NOT NULL), 0) ELSE 0 END),0) AS taxablePaise,
       COALESCE(SUM(CASE WHEN NOT ${NO_GST_BILL} THEN c.cgst_paise ELSE 0 END),0) AS cgstPaise,
       COALESCE(SUM(CASE WHEN NOT ${NO_GST_BILL} THEN c.sgst_paise ELSE 0 END),0) AS sgstPaise, COALESCE(SUM(c.total_paise),0) AS totalPaise
       FROM credit_notes c JOIN bills b ON b.id = c.bill_id JOIN orders o ON o.id = b.order_id
@@ -75,7 +87,8 @@ export function dayEndReport(db: Database, date: string) {
     for (const p of payments) netByMode.set(p.mode, (netByMode.get(p.mode) ?? 0) + p.amountPaise);
     for (const r of refunds) netByMode.set(r.mode, (netByMode.get(r.mode) ?? 0) - r.amountPaise);
     const netPayments = [...netByMode].sort(([a], [b]) => a.localeCompare(b)).map(([mode, amountPaise]) => ({ mode, amountPaise }));
-    return { date, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, sales, taxes, payments, cancellations,
+    const bar = barReport(db, bounds, includeStock);
+    return { date, ...(bar ? { bar } : {}), ...(alcohol.basePaise === null ? {} : { alcohol }), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, sales, taxes, payments, cancellations,
       creditNotes: { ...credit, taxes: creditTaxes }, refunds, net, netPayments, noGstSalesPaise, zomatoReceivablePaise, zomatoSuppliesPaise };
   })();
 }

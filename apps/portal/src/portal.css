@@ -582,3 +582,11 @@ fieldset.choice label .field-hint { grid-column: 2; }
 .viewer-workspace > .viewer-chat { margin-top:0; max-height:75vh; overflow:auto; }
 .viewer-workspace > .viewer-chat:only-child { grid-column:1 / -1; }
 @media (max-width:1000px) { .viewer-workspace { grid-template-columns:1fr; } }
+
+.regulations { overflow-wrap: anywhere; }
+.regulations .toolbar select { width: min(100%, 340px); }
+.regulations details { padding-block: 12px; border-top: 1px solid var(--border); }
+.regulations summary { cursor: pointer; font-weight: 600; }
+.regulations .bulletin-detail { display: grid; gap: 8px; margin-top: 12px; }
+.regulations code { font-size: 12px; }
+@media (max-width: 1020px) { .regulations .grid-main { grid-template-columns: minmax(0, 1fr); } }

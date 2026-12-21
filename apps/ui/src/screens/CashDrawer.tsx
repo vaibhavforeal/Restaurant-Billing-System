@@ -1,4 +1,6 @@
 import "../cash-drawer.css";
+import { BarReview } from "./BarReview";
+import type { DayEndReport } from "../report-export";
 import { useEffect, useRef, useState } from "react";
 import { businessToday } from "../sales-report";
 import { ApiError, apiFetch } from "../api";
@@ -48,7 +50,9 @@ export interface Shift {
 }
 interface DayCloseState {
   date: string;
-  close: { closedAt: number; closedByName: string; note: string | null } | null;
+  preview?: DayEndReport;
+  reviewKey?: string;
+  close: { closedAt: number; closedByName: string; note: string | null; report: { dayEnd: DayEndReport; barReview?: string } } | null;
   blockers: { openShifts: string[]; openOrders: number; unpaidBills: number } | null;
 }
 
@@ -72,6 +76,10 @@ export function CashDrawer({ canSettle, canCloseDay, canReadReports = true, onOp
   const [movement, setMovement] = useState({ kind: "pay_out" as "pay_in" | "pay_out", amount: "", reason: "" });
   const [counted, setCounted] = useState("");
   const [closeNote, setCloseNote] = useState("");
+  const [signedKey, setSigned] = useState("");
+  const barReview = signedKey && signedKey === day?.reviewKey ? signedKey : undefined;
+  const pilot = day?.preview?.bar;
+  const ready = pilot?.sales.some(s => s.sold) && !!pilot.stock?.length && !pilot.stock.some(s => s.needsCount);
   const [dayNote, setDayNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -90,7 +98,7 @@ export function CashDrawer({ canSettle, canCloseDay, canReadReports = true, onOp
     ]);
     if (id !== loadId.current) return;
     if (canSettle) rememberShift(current.shift);
-    setCustody(custodyState); setMine(current.shift); setShifts(list.shifts); setDay(state);
+    setCustody(custodyState); setMine(current.shift); setShifts(list.shifts); setDay(state); setSigned("");
   }
   useEffect(() => { reload().catch((e: unknown) => setError(e instanceof Error ? e.message : "Failed to load cash drawer")); }, [date, canSettle, canReadReports]);
 
@@ -201,7 +209,13 @@ export function CashDrawer({ canSettle, canCloseDay, canReadReports = true, onOp
     </>}
 
     {canReadReports && <><header className="report-toolbar"><h3>Shifts and day close</h3>
-      <label>Date <input type="date" value={date} max={businessToday()} onChange={(e) => e.target.value && setDate(e.target.value)} /></label>
+      <label>Date <input type="date" value={date} max={businessToday()} onChange={(e) => {
+        if (e.target.value && e.target.value !== date) {
+          setDay(null);
+          setDayNote("");
+          setDate(e.target.value);
+        }
+      }} /></label>
     </header>
     <div className="sales-report-table" role="region" aria-label="Shifts" tabIndex={0}>
       <table>
@@ -219,6 +233,11 @@ export function CashDrawer({ canSettle, canCloseDay, canReadReports = true, onOp
     </div>
 
     </>}
+    {day?.preview && <BarReview report={day.preview} drawer />}
+    {day?.close?.report.dayEnd.bar && <>
+      <BarReview report={day.close.report.dayEnd} drawer />
+      <strong>{day.close.report.barReview ? "Bar pilot signed off at close" : "Closed without bar pilot sign-off"}</strong>
+    </>}
     {day && (day.close ? <p role="status">{day.date} was closed by {day.close.closedByName} at {new Date(day.close.closedAt).toLocaleString()}.{day.close.note ? ` Note: ${day.close.note}` : ""}</p>
       : <div className="cash-drawer-form">
         {day.blockers && (day.blockers.openShifts.length || day.blockers.openOrders || day.blockers.unpaidBills) ? <ul>
@@ -227,10 +246,13 @@ export function CashDrawer({ canSettle, canCloseDay, canReadReports = true, onOp
           {day.blockers.unpaidBills > 0 && <li>{day.blockers.unpaidBills} unpaid bill(s) to settle</li>}
         </ul> : <p>Ready to close {day.date}.</p>}
         {canCloseDay && <fieldset disabled={busy} className="cash-drawer-form">
+          {pilot && (ready ? <label><input type="checkbox" checked={!!barReview} onChange={e => setSigned(e.target.checked ? day.reviewKey ?? "" : "")} />
+            Sign off the bar pilot. I checked approved bills, payments, tax exports and physical counts. Explain any stock differences below.</label>
+            : <p>Bar pilot sign-off needs live sales and final counts. Closing now saves the day without sign-off.</p>)}
           <label>Note <input maxLength={200} value={dayNote} onChange={(e) => setDayNote(e.target.value)} /></label>
           <button className="primary" onClick={() => void run(async () => {
-            if (!window.confirm(`Close ${day.date}? The day-end report is saved as it is now.`)) return;
-            await apiFetch("/api/day-close", { method: "POST", body: JSON.stringify({ clientRef: refFor(dayRef, { date: day.date, dayNote }), date: day.date, note: dayNote }) });
+            if (!window.confirm(`Close ${day.date}?${pilot ? barReview ? " Sign off the bar pilot." : " No pilot sign-off will be recorded." : ""} The day-end report is saved as it is now.`)) return;
+            await apiFetch("/api/day-close", { method: "POST", body: JSON.stringify({ clientRef: refFor(dayRef, { date: day.date, dayNote, barReview }), date: day.date, note: dayNote, barReview }) });
             dayRef.current = null;
             setDayNote(""); setMessage(`${day.date} closed.`);
           })}>Close day</button>

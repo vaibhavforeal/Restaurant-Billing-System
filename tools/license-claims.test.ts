@@ -62,15 +62,17 @@ describe("signing", () => {
     const license = await signClaims(claims, privatePem);
     const [prefix, payload, signature] = license.trim().split(".");
     expect(prefix).toBe("ff1");
-    expect(JSON.parse(Buffer.from(payload!, "base64url").toString())).toEqual(claims);
+    expect(LicenseClaims.parse(JSON.parse(Buffer.from(payload!, "base64url").toString()))).toEqual(claims);
     expect(verify(null, Buffer.from(`ff1.${payload}`), createPublicKey(privatePem), Buffer.from(signature!, "base64url"))).toBe(true);
   });
 
-  it("signClaims output is unchanged by the refactor", async () => {
+  it("keeps the legacy signed payload for an outlet without Bar Billing", async () => {
     const claims = buildClaims(parseActivationRequest(JSON.stringify(firstRequest)), { plan: "pro", months: 12, graceDays: 7 }, now, fakeUuid());
     expect("trial" in claims).toBe(false);
     const payload = (await signClaims(claims, privatePem)).trim().split(".")[1];
-    expect(payload).toBe(Buffer.from(JSON.stringify(claims)).toString("base64url"));
+    const { barBilling, ...modules } = claims.modules;
+    expect(barBilling).toBe(false);
+    expect(payload).toBe(Buffer.from(JSON.stringify({ ...claims, modules })).toString("base64url"));
   });
 
   it("refuses a non-Ed25519 key", async () => {
