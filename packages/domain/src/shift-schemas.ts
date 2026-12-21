@@ -12,6 +12,7 @@ export const CashMovementCreate = z.object({
 });
 export const ShiftClose = z.object({ clientRef: Ref, countedCashPaise: Paise, note: z.string().trim().max(200).default("") });
 export const DayClose = z.object({
+  barReview: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   clientRef: Ref,
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date"),
   note: z.string().trim().max(200).default(""),

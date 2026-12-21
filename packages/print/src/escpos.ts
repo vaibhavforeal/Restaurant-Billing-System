@@ -34,6 +34,8 @@ export class EscPos {
 
   /** Text cannot emit printer commands. Layout/commands use dedicated methods. */
   text(s: string): this {
+    // Preserve the column width of serving labels on ASCII thermal printers.
+    s = s.replaceAll("·", "-");
     const buf = new Uint8Array(s.length);
     for (let i = 0; i < s.length; i++) {
       const code = s.charCodeAt(i);

@@ -9,6 +9,8 @@ import {
 import type { FastifyInstance } from "fastify";
 import { httpError } from "./http-error.js";
 import { menuPhotoUrl, validateMenuPhoto } from "./menu-photo.js";
+import { barProducts } from "./bar-orders.js";
+import { registerBarMenu } from "./bar-menu.js";
 import { z } from "zod";
 import { registerCatalogTransfer } from "./catalog-transfer.js";
 import { comboGroups, comboGroupsByCombo, saveComboGroups } from "./combos.js";
@@ -95,17 +97,18 @@ const toProduct = (r: ProductRow, variants: VariantRow[], combo: ComboGroup[] = 
   addonGroupIds,
 });
 
-export function registerCatalog(app: FastifyInstance): void {
+export function registerCatalog(app: FastifyInstance, licensing?: import("./licensing.js").LicensingOptions): void {
   registerCatalogTransfer(app);
+  registerBarMenu(app, licensing);
   const read = app.requirePermission("catalog.read");
   const manage = app.requirePermission("catalog.manage");
   const changed = () => app.broadcast("catalog.changed", {});
 
   const getCategory = (id: string) =>
-    app.db.prepare("SELECT * FROM categories WHERE id = ?").get(id) as CategoryRow | undefined;
+    app.db.prepare("SELECT * FROM categories WHERE id = ? AND id != 'bar:internal'").get(id) as CategoryRow | undefined;
 
   app.get("/api/categories", { preHandler: read }, async () => {
-    const rows = app.db.prepare("SELECT * FROM categories ORDER BY sort_order, name").all() as CategoryRow[];
+    const rows = app.db.prepare("SELECT * FROM categories WHERE id != 'bar:internal' ORDER BY sort_order, name").all() as CategoryRow[];
     return { categories: rows.map(toCategory) };
   });
 
@@ -131,9 +134,9 @@ export function registerCatalog(app: FastifyInstance): void {
 
   const productColumns = "ac_price_paise, takeaway_price_paise, zomato_price_paise, packaging_paise, id, category_id, name, price_paise, gst_rate, is_veg, kot_station_id, is_active, description, is_sold_out, photo_hash, kind, addon_only";
   const getProduct = (id: string) =>
-    app.db.prepare(`SELECT ${productColumns} FROM products WHERE id = ?`).get(id) as ProductRow | undefined;
+    app.db.prepare(`SELECT ${productColumns} FROM products WHERE id = ? AND category_id != 'bar:internal'`).get(id) as ProductRow | undefined;
   const getVariant = (id: string) =>
-    app.db.prepare("SELECT * FROM variants WHERE id = ?").get(id) as VariantRow | undefined;
+    app.db.prepare("SELECT * FROM variants WHERE id = ? AND product_id NOT GLOB 'bar:*'").get(id) as VariantRow | undefined;
   const groupIdsFor = (productId: string) =>
     (app.db.prepare("SELECT group_id FROM product_addon_groups WHERE product_id = ? ORDER BY sort_order").all(productId) as Array<{ group_id: string }>).map((r) => r.group_id);
   const productJson = (id: string) => toProduct(getProduct(id)!, variantsFor(id), comboGroups(app.db, id), groupIdsFor(id));
@@ -148,9 +151,9 @@ export function registerCatalog(app: FastifyInstance): void {
     }
   };
 
-  app.get("/api/products", { preHandler: read }, async () => {
-    const products = app.db.prepare(`SELECT ${productColumns} FROM products ORDER BY name`).all() as ProductRow[];
-    const variants = app.db.prepare("SELECT * FROM variants ORDER BY name").all() as VariantRow[];
+  app.get("/api/products", { preHandler: read }, async (req) => {
+    const products = app.db.prepare(`SELECT ${productColumns} FROM products WHERE category_id != 'bar:internal' ORDER BY name`).all() as ProductRow[];
+    const variants = app.db.prepare("SELECT * FROM variants WHERE product_id NOT GLOB 'bar:*' ORDER BY name").all() as VariantRow[];
     const byProduct = new Map<string, VariantRow[]>();
     for (const v of variants) {
       const list = byProduct.get(v.product_id) ?? [];
@@ -162,7 +165,7 @@ export function registerCatalog(app: FastifyInstance): void {
     const links = app.db.prepare("SELECT product_id, group_id FROM product_addon_groups ORDER BY product_id, sort_order").all() as Array<{ product_id: string; group_id: string }>;
     const groupIds = new Map<string, string[]>();
     for (const link of links) groupIds.set(link.product_id, [...groupIds.get(link.product_id) ?? [], link.group_id]);
-    return { products: products.map((p) => toProduct(p, byProduct.get(p.id) ?? [], combos.get(p.id), groupIds.get(p.id))), defaultGstRate: settings.gst_rate, packagingPerItem: settings.packaging_per_item === 1 };
+    return { ...((req.query as { bar?: string }).bar === "1" ? { barProducts: barProducts(app.db) } : {}), products: products.map((p) => toProduct(p, byProduct.get(p.id) ?? [], combos.get(p.id), groupIds.get(p.id))), defaultGstRate: settings.gst_rate, packagingPerItem: settings.packaging_per_item === 1 };
   });
 
   app.post("/api/products", { preHandler: manage }, async (req, reply) => {
@@ -240,7 +243,7 @@ export function registerCatalog(app: FastifyInstance): void {
   app.get("/api/products/:id/photo", { preHandler: read }, async (req, reply) => {
     reply.header("Cache-Control", "no-store");
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
-    const row = app.db.prepare("SELECT photo_data FROM products WHERE id = ?").get(id) as { photo_data: string | null } | undefined;
+    const row = app.db.prepare("SELECT photo_data FROM products WHERE id = ? AND category_id != 'bar:internal'").get(id) as { photo_data: string | null } | undefined;
     if (!row) throw httpError(404, "Product not found");
     return { photo: row.photo_data };
   });
@@ -325,6 +328,8 @@ export function registerCatalog(app: FastifyInstance): void {
   app.patch("/api/kot-stations/:id", { preHandler: manage }, async (req) => {
     const { id } = req.params as { id: string };
     const body = StationUpdate.parse(req.body);
+    if (body.isActive === false && app.db.prepare("SELECT 1 FROM bar_settings WHERE enabled = 1 AND station_id = ? UNION ALL SELECT 1 FROM order_items WHERE bar_station_id = ? AND status = 'pending'").get(id, id))
+      throw httpError(409, "Change the bar station or disable Bar first.");
     const row = app.db
       .prepare("SELECT * FROM kot_stations WHERE id = ?")
       .get(id) as { id: string; name: string; printer_id: string | null; is_active: number } | undefined;

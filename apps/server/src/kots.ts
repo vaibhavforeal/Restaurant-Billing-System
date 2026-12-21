@@ -1,3 +1,4 @@
+import { checkBarDispatch } from "./bar-compliance.js";
 import { nextSequence, businessDateKey, uuidv7, consumeStock } from "@masalapos/domain";
 import { publishStock } from "./stock.js";
 import { z } from "zod";
@@ -18,6 +19,38 @@ export function registerKots(app: FastifyInstance): void {
   app.post("/api/orders/:id/send", { preHandler: create }, async (req, reply) => {
     const { id } = req.params as { id: string };
     return reply.status(200).send(sendKitchenTickets(app, id, req.body, req.user.id));
+  });
+
+  // A paper copy reuses the original number, station and timestamp. It never fires a round.
+  app.post("/api/kots/:id/bar-copy", { preHandler: [read, create] }, async req => {
+    const { id } = req.params as { id: string };
+    const { clientRef } = z.object({ clientRef: z.string().min(8).max(64) }).parse(req.body);
+    const db = app.db;
+    return db.transaction(() => {
+      const fingerprint = "bar-copy:" + id;
+      const previous = db.prepare("SELECT fingerprint, user_id FROM kot_requests WHERE client_ref = ?")
+        .get(clientRef) as { fingerprint: string; user_id: string } | undefined;
+      if (previous) {
+        if (previous.fingerprint !== fingerprint || previous.user_id !== req.user.id)
+          throw httpError(409, "Ticket reference already used.");
+        return { queued: true };
+      }
+      const kot = db.prepare("SELECT * FROM kots WHERE id = ? AND is_bot = 1").get(id) as KotRow | undefined;
+      if (!kot) throw httpError(404, "Bar ticket not found.");
+      const order = db.prepare("SELECT * FROM orders WHERE id = ?").get(kot.order_id) as OrderRow;
+      const items = db.prepare("SELECT * FROM order_items WHERE kot_id = ? ORDER BY id").all(id) as OrderItemRow[];
+      const tableName = orderTableLabel(db, kot.order_id);
+      const result = printStationSlip(app, kot.station_id, "kot", `Reprint BOT #${kot.kot_no} — ${jobContext(order, tableName)}`,
+        target => kotSlip({
+          bot: true, liveBar: !!kot.live_bar, reprint: true, kotNo: kot.kot_no, stationName: target.stationName,
+          orderType: order.type, tableName, splitLabel: order.split_label, zomatoOrderId: null, atMs: kot.created_at,
+          items: items.map(i => ({ qty: i.qty, name: i.name_snapshot, note: i.note, cancelled: i.status === "cancelled" })),
+        }, target.paperWidth, target.profile));
+      if (!result.queued) throw httpError(409, result.error ?? "Enable printing for this station to print a copy.");
+      db.prepare("INSERT INTO kot_requests (client_ref, order_id, user_id, fingerprint, kot_ids) VALUES (?, ?, ?, ?, ?)")
+        .run(clientRef, kot.order_id, req.user.id, fingerprint, JSON.stringify([id]));
+      return { queued: true };
+    })();
   });
 
   app.get("/api/kots", { preHandler: read }, async () => {
@@ -150,6 +183,10 @@ export function sendKitchenTickets(app: FastifyInstance, id: string, rawBody: un
   interface PendingItem {
     id: string;
     product_id: string;
+    bar_station_id: string | null;
+    live_bar: number;
+    policy: string | null;
+    separate_alcohol: number | null;
     station_id: string | null;
     parent_item_id: string | null;
     addon_of_item_id: string | null;
@@ -159,7 +196,9 @@ export function sendKitchenTickets(app: FastifyInstance, id: string, rawBody: un
   const allPending = app.db
     .prepare(
       // An add-on without a station of its own goes to its dish's station, on the dish's ticket.
-      `SELECT oi.id, oi.product_id, COALESCE(p.kot_station_id, dp.kot_station_id) AS station_id, oi.parent_item_id, oi.addon_of_item_id,
+      `SELECT oi.id, oi.product_id, oi.bar_station_id, json_extract(oi.bar_snapshot, '$.policy') AS policy,
+         (json_extract(oi.bar_snapshot, '$.policy.separateInvoices') AND json_extract(oi.bar_snapshot, '$.taxProfile') = 'alcohol') AS separate_alcohol,
+         json_extract(oi.bar_snapshot, '$.policy') IS NOT NULL AS live_bar, COALESCE(oi.bar_station_id, p.kot_station_id, dp.kot_station_id) AS station_id, oi.parent_item_id, oi.addon_of_item_id,
          MAX(oi.held, COALESCE(parent.held, 0), COALESCE(dish.held, 0)) AS held
        FROM order_items oi
        JOIN products p ON p.id = oi.product_id
@@ -180,12 +219,17 @@ export function sendKitchenTickets(app: FastifyInstance, id: string, rawBody: un
   // A KOT leaves held dishes for later, even when a screen that has not seen the hold names them; Fire sends them.
   const pendingItems = fire ? namedItems : namedItems.filter((item) => !item.held);
 
-  const byStation = new Map<string, string[]>();
+  checkBarDispatch(app.db, pendingItems.flatMap(item => item.policy ? [item.policy] : []));
+
+  // A shared printer or station still gets separate food and bar tickets.
+  const byStation = new Map<string, { stationId: string; bot: boolean; live: number; itemIds: string[] }>();
   for (const item of pendingItems) {
     if (item.station_id) {
-      const list = byStation.get(item.station_id) ?? [];
-      list.push(item.id);
-      byStation.set(item.station_id, list);
+      const bot = !!item.bar_station_id;
+      const key = (item.separate_alcohol ? "alcohol:" : item.live_bar ? "live:" : bot ? "bot:" : "kot:") + item.station_id;
+      const ticket = byStation.get(key) ?? { stationId: item.station_id, bot, live: item.live_bar, itemIds: [] };
+      ticket.itemIds.push(item.id);
+      byStation.set(key, ticket);
     }
   }
 
@@ -199,13 +243,13 @@ export function sendKitchenTickets(app: FastifyInstance, id: string, rawBody: un
     const now = Date.now();
     // KOT numbers restart each business day, so a night past midnight keeps counting up.
     const dateKey = businessDateKey(now, dayStartHour(app.db));
-    for (const [stationId, itemIds] of byStation.entries()) {
-      changedStockIds.push(...consumeStock(app.db, itemIds, userId));
+    for (const { stationId, itemIds, bot, live } of byStation.values()) {
+      if (!bot) changedStockIds.push(...consumeStock(app.db, itemIds, userId));
       const kotNo = nextSequence(app.db, "kot:" + dateKey);
       const kotId = uuidv7();
       app.db
-        .prepare("INSERT INTO kots (id, order_id, kot_no, station_id, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?)")
-        .run(kotId, id, kotNo, stationId, now, userId);
+        .prepare("INSERT INTO kots (id, order_id, kot_no, station_id, created_at, created_by, is_bot, live_bar) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(kotId, id, kotNo, stationId, now, userId, Number(bot), live);
 
       for (const itemId of itemIds) {
         app.db.prepare("UPDATE order_items SET status = 'sent', kot_id = ? WHERE id = ?").run(kotId, itemId);
@@ -245,9 +289,9 @@ export function sendKitchenTickets(app: FastifyInstance, id: string, rawBody: un
     for (const ck of createdKots) {
       const kotRow = allKots.find((k) => k.id === ck.id)!;
       const kotItemsForPrint = allItems.filter((i) => i.kot_id === ck.id);
-      const { error: printError } = printStationSlip(app, ck.stationId, "kot", `KOT #${kotRow.kot_no} — ${context}`, (target) => kotSlip(
+      const { error: printError } = printStationSlip(app, ck.stationId, "kot", `${kotRow.is_bot ? "BOT" : "KOT"} #${kotRow.kot_no} — ${context}`, (target) => kotSlip(
         {
-          kotNo: kotRow.kot_no,
+          kotNo: kotRow.kot_no, bot: !!kotRow.is_bot, liveBar: !!kotRow.live_bar,
           stationName: target.stationName,
           orderType: orderResult.type,
           orderTypeName: orderResult.order_type_name ?? null,

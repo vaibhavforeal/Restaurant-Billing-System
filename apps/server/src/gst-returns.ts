@@ -24,10 +24,11 @@ export function loadGstFacts(db: Database, bounds: readonly [number, number]): {
     };
     const billTaxes = taxesOf(`SELECT t.bill_id AS id, t.gst_rate AS gstRate, t.taxable_paise AS taxablePaise, t.cgst_paise AS cgstPaise, t.sgst_paise AS sgstPaise
       FROM bill_taxes t JOIN bills b ON b.id = t.bill_id WHERE b.created_at >= ? AND b.created_at < ? ORDER BY t.gst_rate`);
-    const bills = (db.prepare(`SELECT b.id, b.bill_no AS billNo, COALESCE(b.invoice_no, CAST(b.bill_no AS TEXT)) AS invoiceNo, b.created_at AS createdAt, b.status, b.total_paise AS totalPaise,
+    const bills = (db.prepare(`SELECT b.id, b.bill_no AS billNo, COALESCE(b.invoice_no, CAST(b.bill_no AS TEXT)) AS invoiceNo, b.created_at AS createdAt, b.status, b.total_paise - COALESCE((SELECT SUM(l.total_paise) FROM bill_report_lines l WHERE l.bill_id = b.id AND l.alcohol_tax_paise IS NOT NULL), 0) AS totalPaise,
         b.buyer_gstin AS buyerGstin, b.buyer_name AS buyerName, json_extract(b.receipt_json, '$.gstMode') AS gstMode,
         json_extract(b.receipt_json, '$.gstPaidBy') AS gstPaidBy, json_extract(b.receipt_json, '$.gstin') AS gstin
-      FROM bills b WHERE b.created_at >= ? AND b.created_at < ? ORDER BY b.bill_no`).all(...bounds) as Array<Snapshot & {
+      FROM bills b WHERE b.created_at >= ? AND b.created_at < ?
+        AND (json_extract(b.receipt_json, '$.alcohol') IS NULL OR EXISTS (SELECT 1 FROM bill_taxes WHERE bill_id = b.id)) ORDER BY b.bill_no`).all(...bounds) as Array<Snapshot & {
         id: string; billNo: number; invoiceNo: string; createdAt: number; status: GstBillFact["status"]; totalPaise: number; buyerGstin: string | null; buyerName: string | null;
       }>).map((b): GstBillFact => ({
         billId: b.id, billNo: b.billNo, invoiceNo: b.invoiceNo, dateKey: localDateKey(b.createdAt), status: b.status, supply: supplyOf(b),
@@ -37,9 +38,11 @@ export function loadGstFacts(db: Database, bounds: readonly [number, number]): {
       FROM credit_note_taxes t JOIN credit_notes c ON c.id = t.credit_note_id WHERE c.created_at >= ? AND c.created_at < ? ORDER BY t.gst_rate`);
     const creditNotes = (db.prepare(`SELECT c.id, c.cn_no AS cnNo, COALESCE(c.credit_note_ref, 'CN-' || c.cn_no) AS creditNoteRef, c.bill_id AS billId, b.bill_no AS billNo,
         COALESCE(b.invoice_no, CAST(b.bill_no AS TEXT)) AS invoiceNo, c.kind, c.created_at AS createdAt,
-        c.taxable_paise AS taxablePaise, c.total_paise AS totalPaise, b.buyer_gstin AS buyerGstin, b.buyer_name AS buyerName,
+        c.taxable_paise AS taxablePaise, c.total_paise - COALESCE((SELECT SUM(l.total_paise) FROM credit_note_lines l
+          WHERE l.credit_note_id = c.id AND l.alcohol_tax_paise IS NOT NULL), 0) AS totalPaise, b.buyer_gstin AS buyerGstin, b.buyer_name AS buyerName,
         json_extract(b.receipt_json, '$.gstMode') AS gstMode, json_extract(b.receipt_json, '$.gstPaidBy') AS gstPaidBy, json_extract(b.receipt_json, '$.gstin') AS gstin
-      FROM credit_notes c JOIN bills b ON b.id = c.bill_id WHERE c.created_at >= ? AND c.created_at < ? ORDER BY c.cn_no`).all(...bounds) as Array<Snapshot & {
+      FROM credit_notes c JOIN bills b ON b.id = c.bill_id WHERE c.created_at >= ? AND c.created_at < ?
+        AND (json_extract(b.receipt_json, '$.alcohol') IS NULL OR EXISTS (SELECT 1 FROM credit_note_taxes WHERE credit_note_id = c.id)) ORDER BY c.cn_no`).all(...bounds) as Array<Snapshot & {
         id: string; cnNo: number; creditNoteRef: string; billId: string; billNo: number; invoiceNo: string; kind: "void" | "refund"; createdAt: number; taxablePaise: number; totalPaise: number;
         buyerGstin: string | null; buyerName: string | null;
       }>).map((n): GstCreditNoteFact => ({

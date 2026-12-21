@@ -7,6 +7,9 @@ import type { Env } from "./env.js";
 import type { Deps } from "./issue.js";
 import { handleEnroll } from "./enroll.js";
 import { razorpayFor } from "./portal/payments.js";
+import { monitorBarSources } from "./portal/bar-monitor.js";
+import { receiveBarReport } from "./portal/bar-tracking.js";
+import { serveBulletin } from "./portal/regulations.js";
 import { portalRoute } from "./portal/router.js";
 import { SECRET_HEADER } from "./secret.js";
 import { handleSupportLink, supportRoute } from "./support/visitor.js";
@@ -34,6 +37,13 @@ async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const { method } = request;
   const deps = async (): Promise<Deps> => ({ db: env.DB, signer: await signerFor(env), now: Date.now, uuid: () => crypto.randomUUID() });
+
+  if (method === "POST" && url.pathname === "/v1/bar-regulations/report") {
+    if (await overLimit(env.LIMITER, request, "bar-report")) return json({ error: "rate_limited" }, 429);
+    return receiveBarReport(env.DB, request);
+  }
+  const bulletin = /^\/v1\/bar-regulations\/(\d{2})\.json$/.exec(url.pathname);
+  if (method === "GET" && bulletin) return serveBulletin(env.DB, bulletin[1]!, Date.now());
 
   if (url.pathname === "/support/connector" || url.pathname.startsWith("/support/connector-runtime/") || url.pathname.startsWith("/v1/connector/")) return connectorRoute(request, env, await deps());
   if (url.pathname === "/portal" || url.pathname.startsWith("/portal/")) return portalRoute(request, env, await deps());
@@ -66,6 +76,7 @@ async function route(request: Request, env: Env): Promise<Response> {
 }
 
 export default {
+  async scheduled(_event: unknown, env: Env) { await monitorBarSources(env); },
   async fetch(request: Request, env: Env): Promise<Response> {
     try { return await route(request, env); }
     catch (error) {

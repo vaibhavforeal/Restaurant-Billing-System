@@ -103,3 +103,14 @@ describe("day-end CSV export", () => {
     expect(result).not.toContain("'-0.50");
   });
 });
+
+it("exports bar credits and stock differences in their original units", () => {
+  const result = dayEndCsv({ ...report(), bar: { openTabs: 0, pendingServings: 0, unpaidBills: 0,
+    sales: [{ productId: "bar:1", name: "Small", profile: "alcohol", sold: 2, credited: 1,
+      grossPaise: 24000, creditPaise: 12000, taxPaise: 1333, basePaise: 10667 }],
+    stock: [{ id: "1", name: "Bottle", unit: "ml", sold: 60, returned: 0, waste: 0, countedAt: 1,
+      expected: 690, counted: 689.5, variance: -0.5, differences: 1, needsCount: 0 }],
+  } });
+  expect(result).toContain('"Bar · Small · alcohol","Net tax","","13.33","INR"');
+  expect(result).toContain('"Bar stock · Bottle","Variance","","-0.5","ml"');
+});

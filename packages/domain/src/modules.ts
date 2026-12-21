@@ -8,7 +8,7 @@ import { z } from "zod";
 export const MODULE_IDS = [
   "takeaway", "reservations", "qrOrdering", "guestServices",
   "inventory", "recipes", "costing", "reports", "dashboard",
-  "zomato", "kds", "crm", "dynamicReports", "offers",
+  "zomato", "kds", "crm", "dynamicReports", "offers", "barBilling",
 ] as const;
 export type ModuleId = typeof MODULE_IDS[number];
 export type ModuleGroup = "addon" | "service" | "backoffice";
@@ -53,6 +53,8 @@ export const MODULES: readonly ModuleDef[] = [
     description: "Build your own Home dashboard: drag, resize and choose the sales, item and live service widgets you want." },
   { id: "offers", name: "Offers", group: "addon", dependsOn: [], plans: { basic: true, pro: true },
     description: "Offers that apply on bills by themselves: buy X get Y, item and category discounts, and bill discounts above a minimum." },
+  { id: "barBilling", name: "Bar Billing", group: "addon", dependsOn: ["inventory"], plans: { basic: false, pro: false },
+    description: "Sell drinks by serving size, send bar tickets and track pours, waste and returns. Existing tabs can still be settled when switched off." },
 ];
 
 export const isModuleId = (id: string): id is ModuleId => (MODULE_IDS as readonly string[]).includes(id);
@@ -64,8 +66,8 @@ export type ModuleMap = Record<ModuleId, boolean>;
 /** The owner's per-restaurant choices; a module left out follows the plan. */
 export type ModuleOverrides = { [K in ModuleId]?: boolean | undefined };
 
-/** Older signed licences predate Offers. Both plans include it, and the local switch starts off. */
-export const ModuleMapSchema = z.object(Object.fromEntries(MODULE_IDS.map((id) => [id, z.boolean()])) as Record<ModuleId, z.ZodBoolean>).extend({ offers: z.boolean().default(true) }).strict();
+/** Older licences include Offers by default. Bar Billing requires an explicit grant. */
+export const ModuleMapSchema = z.object(Object.fromEntries(MODULE_IDS.map((id) => [id, z.boolean()])) as Record<ModuleId, z.ZodBoolean>).extend({ offers: z.boolean().default(true), barBilling: z.boolean().default(false) }).strict();
 export const ModuleOverridesSchema = z.object(Object.fromEntries(MODULE_IDS.map((id) => [id, z.boolean().optional()])) as Record<ModuleId, z.ZodOptional<z.ZodBoolean>>).strict();
 
 export function planModules(plan: "basic" | "pro"): ModuleMap {

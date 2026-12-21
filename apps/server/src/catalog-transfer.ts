@@ -19,12 +19,12 @@ const itemColumns = "ac_price_paise, takeaway_price_paise, zomato_price_paise, p
 export function registerCatalogTransfer(app: FastifyInstance): void {
   const manage = app.requirePermission("catalog.manage");
   const snapshot = () => ({
-    categories: app.db.prepare("SELECT id, name, sort_order, is_active FROM categories ORDER BY id").all() as Category[],
+    categories: app.db.prepare("SELECT id, name, sort_order, is_active FROM categories WHERE id != 'bar:internal' ORDER BY id").all() as Category[],
     stations: app.db.prepare("SELECT id, name, is_active FROM kot_stations ORDER BY id").all() as Station[],
     // Combos hold slots a CSV row cannot describe, so they are edited in the catalog only.
-    items: app.db.prepare(`SELECT ${itemColumns} FROM products WHERE kind = 'item' ORDER BY id`).all() as Item[],
+    items: app.db.prepare(`SELECT ${itemColumns} FROM products WHERE kind = 'item' AND category_id != 'bar:internal' ORDER BY id`).all() as Item[],
     combos: app.db.prepare("SELECT id, category_id, name FROM products WHERE kind = 'combo' ORDER BY id").all() as Array<{ id: string; category_id: string; name: string }>,
-    variants: app.db.prepare("SELECT id, product_id, name, price_paise, is_active, ac_price_paise, takeaway_price_paise, zomato_price_paise, packaging_paise FROM variants ORDER BY id").all() as Variant[],
+    variants: app.db.prepare("SELECT id, product_id, name, price_paise, is_active, ac_price_paise, takeaway_price_paise, zomato_price_paise, packaging_paise FROM variants WHERE product_id NOT GLOB 'bar:*' ORDER BY id").all() as Variant[],
   });
 
   app.get("/api/catalog/export", { preHandler: manage }, async (_req, reply) => {

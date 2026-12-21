@@ -4,6 +4,10 @@ export const bar: Migration = {
   version: 68,
   name: "bar-tabs",
   up(db) {
+    // Both previews used bar_servings with different columns. Keep standalone SQL unchanged.
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bar_settings'").get() &&
+        db.prepare("SELECT 1 FROM pragma_table_info('bar_servings') WHERE name='drink_id'").get())
+      db.exec("ALTER TABLE bar_servings RENAME TO bar_menu_servings");
     // The standalone preview created these tables together at version 66.
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bar_tabs'").get()) return;
     db.exec(`

@@ -18,7 +18,7 @@ type Refundable = Record<PayMode, number> & { total: number };
 interface Preview {
   lines: Array<{ orderItemId: string; name: string; qty: number; totalPaise: number }>;
   taxes: Array<{ gstRate: number; taxablePaise: number; cgstPaise: number; sgstPaise: number }>;
-  totals: { taxablePaise: number; cgstPaise: number; sgstPaise: number; roundingPaise: number; totalPaise: number };
+  totals: { alcoholTaxPaise?: number; taxablePaise: number; cgstPaise: number; sgstPaise: number; roundingPaise: number; totalPaise: number };
   /** Service and packaging charges credited back, one line each. */
   charges?: Array<{ kind: string; label: string; percentBp?: number; totalPaise: number }>;
   refundable: Refundable;
@@ -280,6 +280,7 @@ function CreditBody({ kind, bill, items, role, printers, printerId, devicePrinte
             <dt>CGST</dt><dd>{money(preview.totals.cgstPaise)}</dd>
             <dt>SGST</dt><dd>{money(preview.totals.sgstPaise)}</dd>
           </>}
+          {preview.totals.alcoholTaxPaise !== undefined && <><dt>Alcohol tax</dt><dd>{money(preview.totals.alcoholTaxPaise)}</dd></>}
           <dt>Round off</dt><dd>{money(preview.totals.roundingPaise)}</dd>
           <dt>Credit total</dt><dd><strong>{money(preview.totals.totalPaise)}</strong></dd>
         </dl>

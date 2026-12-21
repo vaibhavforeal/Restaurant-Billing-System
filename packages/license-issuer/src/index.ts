@@ -72,7 +72,11 @@ export function readClaims(envelope: string): LicenseClaims {
 export type Signer = (message: Uint8Array) => Promise<Uint8Array>;
 
 export async function encodeEnvelope(claims: LicenseClaims, sign: Signer): Promise<string> {
-  const message = `ff1.${toBase64Url(new TextEncoder().encode(JSON.stringify(LicenseClaims.parse(claims))))}`;
+  // Older counters reject unknown module keys. Absence means no Bar Billing grant.
+  const parsed = LicenseClaims.parse(claims);
+  const { barBilling, ...legacy } = parsed.modules;
+  const payload = barBilling ? parsed : { ...parsed, modules: legacy };
+  const message = `ff1.${toBase64Url(new TextEncoder().encode(JSON.stringify(payload)))}`;
   return `${message}.${toBase64Url(await sign(new TextEncoder().encode(message)))}\n`;
 }
 

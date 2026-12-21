@@ -8,6 +8,9 @@ import { httpError } from "./http-error.js";
 import { reverseStock } from "@masalapos/domain";
 import { publishStock } from "./stock.js";
 import { cancelSlip } from "@masalapos/print";
+import { cancelBarStock } from "./bar-stock.js";
+import { registerBarInvoices } from "./bar-invoices.js";
+import { priceBarItem } from "./bar-orders.js";
 import { jobContext, printStationSlip } from "./print/station-slip.js";
 import { loadOrderJson, kotWithContextJson, type OrderRow, type OrderItemRow, type KotRow } from "./mappers.js";
 import { linkedTableIds, orderTableLabel } from "./table-label.js";
@@ -22,6 +25,7 @@ const HOLD_OFF = "Hold orders is turned off in Settings";
 const SETTLED_WINDOW_MS = 36 * 60 * 60 * 1000;
 
 export function registerOrders(app: FastifyInstance): void {
+  registerBarInvoices(app);
   const create = app.requirePermission("orders.create");
   const read = app.requirePermission("orders.read");
   function captainName(id: string | null | undefined) {
@@ -185,7 +189,8 @@ export function registerOrders(app: FastifyInstance): void {
 
     const fresh = body.items.filter((item) => !(item.clientRef && existingRefs.has(item.clientRef)));
     if (fresh.some((item) => item.held) && !holdOrdersEnabled(app.db)) throw httpError(409, HOLD_OFF);
-    const toAdd = fresh.map((item) => ({ clientRef: item.clientRef ?? null, held: item.held === true, priced: priceOrderItem(app.db, order.price_tier, item) }));
+    const toAdd = fresh.map((item) => ({ clientRef: item.clientRef ?? null, held: item.held === true, priced:
+      item.productId.startsWith("bar:") ? priceBarItem(app.db, order.type, item, req.user.id) : priceOrderItem(app.db, order.price_tier, item) }));
     if (toAdd.length > 0) app.db.transaction(() => { for (const item of toAdd) insertOrderItem(app.db, id, item.priced, { clientRef: item.clientRef, held: item.held }); })();
 
     const result = orderWithDetails(id)!;
@@ -206,6 +211,11 @@ export function registerOrders(app: FastifyInstance): void {
     if (item.status !== "pending") throw httpError(409, "item is not pending");
 
     const qty = body.qty ?? item.qty;
+    if (qty > item.qty && item.bar_station_id && item.bar_snapshot) {
+      const bar = JSON.parse(item.bar_snapshot);
+      if (bar.policy && bar.taxProfile === "alcohol")
+        throw httpError(409, "Add extra alcohol servings as a new line to confirm the age check.");
+    }
     // An add-on already in the kitchen keeps its quantity; change the dish by cancelling it and adding it again.
     if (qty !== item.qty && app.db.prepare("SELECT 1 FROM order_items WHERE addon_of_item_id = ? AND status = 'sent' LIMIT 1").get(id)) {
       throw httpError(409, "Its add-ons are already in the kitchen. Cancel the dish and add it again.", "addon_line");
@@ -238,6 +248,7 @@ export function registerOrders(app: FastifyInstance): void {
     // Repeating a cancel (for example a saved action replayed after a lost reply) changes nothing and succeeds.
     if (item.status === "cancelled") return reply.status(200).send({ order: orderWithDetails(item.order_id)!, printError: null });
     if (order.status !== "open") throw httpError(409, "order is not open");
+    if (body.expectedQty !== undefined && body.expectedQty !== item.qty) throw httpError(409, "Quantity changed. Review the bar ticket.");
     if (item.parent_item_id) throw httpError(409, "Cancel the whole combo, not one item in it", "combo_item");
 
     // A combo is cancelled with the items in it; it counts as sent once any of them reached the kitchen.
@@ -256,7 +267,9 @@ export function registerOrders(app: FastifyInstance): void {
       const kotIds = new Set<string>();
       const now = Date.now();
       for (const row of rows) {
-        if (row.status === "sent") ids.push(...reverseStock(app.db, row.id, req.user.id, body.reason!));
+        if (row.status === "sent") ids.push(...(row.bar_station_id
+          ? cancelBarStock(app.db, row.id, req.user.id, userCan(req.user, "stock.manage"), body.barDisposition, body.reason!)
+          : reverseStock(app.db, row.id, req.user.id, body.reason!)));
         app.db.prepare("UPDATE order_items SET status = 'cancelled', cancel_reason = ?, cancelled_by = ?, cancelled_at = ? WHERE id = ?")
           .run(body.reason ?? null, req.user.id, now, row.id);
         if (row.status === "sent" && row.kot_id) {
@@ -287,9 +300,9 @@ export function registerOrders(app: FastifyInstance): void {
     // The combined label (e.g. "T3, T4") so the kitchen matches the slip to the tickets on screen.
     const tableName = orderTableLabel(app.db, order.id);
     const context = jobContext(order, tableName);
-    return printStationSlip(app, kot.station_id, "cancel", `Cancel — KOT #${kot.kot_no} — ${context}`, (target) => cancelSlip(
+    return printStationSlip(app, kot.station_id, "cancel", `Cancel — ${kot.is_bot ? "BOT" : "KOT"} #${kot.kot_no} — ${context}`, (target) => cancelSlip(
       {
-        kotNo: kot.kot_no,
+        kotNo: kot.kot_no, bot: !!kot.is_bot, liveBar: !!kot.live_bar,
         stationName: target.stationName,
         orderType: order.type,
         orderTypeName: order.order_type_name ?? null,

@@ -132,9 +132,10 @@ export function returnPartialStock(db: Database, input: {
 export function orderStockWarnings(db: Database, orderId: string): StockWarning[] {
   return db.prepare(`SELECT DISTINCT s.id, s.name, s.unit, s.qty, s.low_stock_threshold AS lowStockThreshold FROM stock_items s
     WHERE s.is_active = 1 AND s.qty <= COALESCE(s.low_stock_threshold, 0) AND (
-      EXISTS (SELECT 1 FROM order_items oi JOIN product_stock_links l ON l.product_id = oi.product_id
+      EXISTS (SELECT 1 FROM bar_live_ingredients i WHERE i.order_id = ? AND i.status IN ('pending','sent') AND i.stock_item_id = s.id)
+      OR EXISTS (SELECT 1 FROM order_items oi JOIN product_stock_links l ON l.product_id = oi.product_id
         WHERE oi.order_id = ? AND oi.status = 'pending' AND l.stock_item_id = s.id)
       OR EXISTS (SELECT 1 FROM order_items oi JOIN stock_moves m ON m.order_item_id = oi.id
         WHERE oi.order_id = ? AND oi.status = 'sent' AND m.reason = 'sale' AND m.stock_item_id = s.id)
-    ) ORDER BY s.name`).all(orderId, orderId) as StockWarning[];
+    ) ORDER BY s.name`).all(orderId, orderId, orderId) as StockWarning[];
 }

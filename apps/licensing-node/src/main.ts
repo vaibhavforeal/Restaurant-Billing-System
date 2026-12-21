@@ -31,10 +31,12 @@ const dataDir = config["DATA_DIR"] ?? "./data";
 const { d1, db, applied } = fileD1(join(dataDir, "licensing.db"), config["MIGRATIONS_DIR"] ?? join(here, "migrations"));
 if (applied.length) console.log(`licensing-node: applied migrations: ${applied.join(", ")}`);
 
+const barKey = secret("BAR_SIGNING_KEY");
 const connector = connectorDistribution(config);
 // The same limits wrangler.jsonc gives the Cloudflare bindings.
 const env: Env = {
   DB: d1,
+  ...(barKey ? { BAR_SIGNING_KEY: barKey } : {}),
   ...(connector ? { CONNECTOR: connector } : {}),
   CONNECTOR_LIMITER: memoryLimiter(10, 60),
   LIMITER: memoryLimiter(20, 60),
@@ -54,6 +56,11 @@ const hub = new SupportHub(env, liveDeps);
 env.LIVE = hub;
 await hub.start();
 
+const checkBarSources = () => void worker.scheduled(null, env).catch(() => console.warn("Bar source scan failed"));
+const barTimer = setInterval(checkBarSources, 15 * 60_000);
+barTimer.unref();
+checkBarSources();
+
 const port = Number(config["PORT"] ?? 8787);
 // Loopback only: Caddy is the one public door, so nothing can reach this port (or spoof X-Forwarded-For) from outside.
 const server = createApp(worker, env, {
@@ -63,6 +70,7 @@ const server = createApp(worker, env, {
 
 function shutdown() {
   console.log("licensing-node: shutting down");
+  clearInterval(barTimer);
   hub.stop();
   server.close(() => { db.close(); process.exit(0); });
   setTimeout(() => process.exit(1), 10_000).unref();

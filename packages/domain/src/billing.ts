@@ -69,7 +69,17 @@ export interface ChargeLine {
 }
 /** A charge's name on a bill: the label, then its percentage when it has one (`Service charge 10%`). */
 export const chargeLabel = (c: { label: string; percentBp?: number | null | undefined }) => c.percentBp ? `${c.label} ${c.percentBp / 100}%` : c.label;
+export interface AlcoholSummary {
+  /** A single rate on historical and single-rate invoices. Mixed invoices carry the actual bands. */
+  rateBp?: number;
+  bands?: Array<{ rateBp: number; subtotalPaise: number; taxPaise: number; taxablePaise: number }>;
+  mode: "included" | "exclusive";
+  subtotalPaise: number;
+  taxablePaise: number;
+  taxPaise: number;
+}
 export interface BillTotals {
+  alcohol?: AlcoholSummary;
   subtotalPaise: number;
   /** The total of every discount, offers included. */
   discountPaise: number;
@@ -81,6 +91,7 @@ export interface BillTotals {
 }
 export interface ReceiptSnapshot {
   barTaxes?: Array<{ lineId: string; name: string; rateBp: number; amountPaise: number }>;
+  alcohol?: AlcoholSummary;
   /** Missing on older bills, which continue to use the Classic layout. */
   receiptStyle?: ReceiptStyle;
   /** Absent on bills issued before UPI configuration was supported. */
@@ -113,7 +124,7 @@ export interface ReceiptSnapshot {
   /** Who served the order, frozen whenever the order has a known staff name; the Bill settings toggle decides whether it prints. */
   servedBy?: string;
   /** `contents`: what one combo held, e.g. ["Veg Burger", "2 x Coke"]. `addon`: picked under the dish above it. */
-  items: Array<{ orderItemId?: string; name: string; pricePaise: number; qty: number; gstRate: number; contents?: string[]; addon?: boolean }>;
+  items: Array<{ orderItemId?: string; name: string; pricePaise: number; qty: number; gstRate: number; alcohol?: boolean; alcoholRateBp?: number; contents?: string[]; addon?: boolean }>;
   /** The offers that took money off this bill, by name; absent when none applied. */
   offers?: Array<{ name: string; discountPaise: number }>;
   /** The cafe app's order token; absent on Windows POS bills. */
@@ -143,6 +154,8 @@ export interface ReceiptCustomer {
 }
 /** A void or refund as shown on its bill. */
 export interface BillCreditNote {
+  alcoholTaxPaise?: number;
+  alcoholBasePaise?: number;
   id: string; cnNo: number;
   /** The financial-year reference that is printed (`CN/26-27/001`); a note from before references shows `CN-<cnNo>`. */
   creditNoteRef: string;
@@ -250,4 +263,38 @@ export function calculateBill(items: Array<{ pricePaise: number; qty: number; gs
     subtotalPaise, discountPaise: totalDiscountPaise, ...(offerDiscountPaise > 0 ? { offerDiscountPaise } : {}),
     cgstPaise, sgstPaise, roundingPaise: totalPaise - unrounded, totalPaise, taxes, charges: lines,
   };
+}
+
+/** Price the restaurant portion with its usual rules. Apply alcohol tax once per rate group, then round only the combined payable amount. */
+export function calculateMixedBill(food: Parameters<typeof calculateBill>[0], amount: number | Array<{ rateBp: number; subtotalPaise: number }>,
+  policy: { rateBp: number; mode: AlcoholSummary["mode"] }, discountPaise: number, gstMode: GstMode,
+  roundOff: RoundOff, charges: ChargeInput[]): BillTotals {
+  const { mode } = policy;
+  const groups = new Map<number, number>();
+  for (const row of typeof amount === "number" ? [{ rateBp: policy.rateBp, subtotalPaise: amount }] : amount) {
+    if (!Number.isSafeInteger(row.subtotalPaise) || row.subtotalPaise <= 0 ||
+        !Number.isInteger(row.rateBp) || row.rateBp < 0 || row.rateBp > 10000)
+      throw new Error("Invalid alcohol amount or tax policy");
+    groups.set(row.rateBp, (groups.get(row.rateBp) ?? 0) + row.subtotalPaise);
+  }
+  const alcoholPaise = [...groups.values()].reduce((sum, n) => sum + n, 0);
+  if (!Number.isSafeInteger(alcoholPaise) || alcoholPaise <= 0 || alcoholPaise > 1_000_000_000 ||
+      !["included", "exclusive"].includes(mode))
+    throw new Error("Invalid alcohol amount or tax policy");
+  const restaurant: BillTotals = food.length ? calculateBill(food, discountPaise, gstMode, "off", charges) :
+    { subtotalPaise: 0, discountPaise: 0, totalPaise: 0, roundingPaise: 0, taxes: [], charges: [], cgstPaise: 0, sgstPaise: 0 };
+  if (!food.length && discountPaise !== 0) throw new Error("Discounts apply only to restaurant items");
+  const bands = [...groups].sort(([a], [b]) => a - b).map(([rateBp, subtotalPaise]) => {
+    const divisor = mode === "included" ? 10000 + rateBp : 10000;
+    const taxPaise = Math.floor((subtotalPaise * rateBp + Math.floor(divisor / 2)) / divisor);
+    return { rateBp, subtotalPaise, taxPaise, taxablePaise: subtotalPaise - (mode === "included" ? taxPaise : 0) };
+  });
+  const taxPaise = bands.reduce((sum, band) => sum + band.taxPaise, 0);
+  const taxablePaise = alcoholPaise - (mode === "included" ? taxPaise : 0);
+  const subtotalPaise = restaurant.subtotalPaise + alcoholPaise;
+  const due = restaurant.totalPaise + taxablePaise + taxPaise;
+  if (subtotalPaise > 1_000_000_000 || due > 1_000_000_000) throw new Error("Bill exceeds supported amount");
+  const totalPaise = roundTotal(due, roundOff);
+  return { ...restaurant, subtotalPaise, totalPaise, roundingPaise: totalPaise - due,
+    alcohol: { ...(bands.length === 1 ? { rateBp: bands[0]!.rateBp } : { bands }), mode, subtotalPaise: alcoholPaise, taxablePaise, taxPaise } };
 }

@@ -6,11 +6,12 @@ import { Link } from "../router";
 import { EmptyRow, LoadError, PageHead, Person, useData, useRun } from "../ui";
 
 const KINDS: Record<string, string> = { customer: "Customers", order: "Orders", installation: "Counters", invoice: "Invoices", payment: "Payments",
-  lead: "Leads", followup: "Follow-ups", ticket: "Tickets", user: "Staff", settings: "Settings" };
+  lead: "Leads", followup: "Follow-ups", ticket: "Tickets", user: "Staff", settings: "Settings", regulation: "Bar regulations" };
 
 /** Where an activity row's record lives in the portal, when it has a page. */
 function recordLink(item: Pick<ActivityItem, "entityType" | "entityId" | "customer">): string | null {
   switch (item.entityType) {
+    case "regulation": return "/admin/regulations";
     case "customer": return `/customers/${item.entityId}`;
     case "order": return `/orders/${item.entityId}`;
     case "lead": return `/leads/${item.entityId}`;

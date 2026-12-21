@@ -94,3 +94,12 @@ it("holds and fires a dish once even when its add-ons are held too", () => {
   expect(heldTargets(items, [], catalog)).toEqual({ itemIds: [], itemRefs: ["ref-dish-0000"], count: 1 });
   expect(sendableLines(items, catalog)).toEqual([]);
 });
+
+it("confirms age once per threshold before saving a round and leaves food alone", () => {
+  const rows = [row("r1", "dal"), row("r2", "bar:a", { minimumAge: 23, qty: 2 }), row("r3", "bar:b", { minimumAge: 23 })];
+  expect(() => punchItems(rows, () => false)).toThrow(/Age check cancelled/);
+  const confirm = vi.fn(() => true);
+  const items = punchItems(rows, confirm);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/3.*23/));
+  expect(items.map(i => i.verifiedMinimumAge)).toEqual([undefined, 23, 23]);
+});

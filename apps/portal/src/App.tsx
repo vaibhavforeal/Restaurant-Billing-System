@@ -21,6 +21,7 @@ import { Invoices } from "./screens/Money";
 import { Order } from "./screens/Order";
 import { OrderEditor } from "./screens/OrderEditor";
 import { Orders } from "./screens/Orders";
+import { Regulations } from "./screens/Regulations";
 import { Settings } from "./screens/Settings";
 import { ChangePassword, SignIn } from "./screens/SignIn";
 import { Users } from "./screens/Users";
@@ -63,6 +64,7 @@ const WORK: NavItem[] = [
 ];
 const ADMIN: NavItem[] = [
   { to: "/admin/users", label: "Staff", icon: "users", permission: "users.manage" },
+  { to: "/admin/regulations", label: "Bar regulations", icon: "orders", permission: "regulations.manage" },
   { to: "/admin/settings", label: "Settings", icon: "settings", permission: "settings.manage" },
   { to: "/admin/activity", label: "Activity", icon: "activity", permission: "activity.read" },
 ];
@@ -127,6 +129,7 @@ function route(path: string, search: URLSearchParams, user: StaffUser, onUser: (
   if ((m = match("/orders/:id/edit", path)) && can("orders.write")) return <OrderEditor key={m["id"]} customerId={null} orderId={m["id"]!} />;
   if ((m = match("/orders/:id", path)) && can("orders.read")) return <Order key={m["id"]} id={m["id"]!} me={user} />;
   if (match("/admin/users", path) && can("users.manage")) return <Users me={user} />;
+  if (match("/admin/regulations", path) && can("regulations.manage")) return <Regulations me={user} />;
   if (match("/admin/settings", path) && can("settings.manage")) return <Settings />;
   if (match("/admin/activity", path) && can("activity.read")) return <Activity />;
   if (match("/account", path)) return <><PageHead title="Your password" sub={`Signed in as ${user.email}.`} /><ChangePassword onDone={onUser} /></>;

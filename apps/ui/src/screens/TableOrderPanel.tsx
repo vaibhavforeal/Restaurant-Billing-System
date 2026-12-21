@@ -147,7 +147,8 @@ export function TableOrderPanel({ user, orderId, disabled, onEditItems, onSelect
   }
 
   const summary = orderSummary(order);
-  const blocker = checkoutBlocker({ draftCount: draftCount(user.id, order.id), queuedCount: pendingOrderActions(queuedRequests(user.id), order.id), heldCount: summary.heldCount });
+  const barTab = order.items.some(item => item.bar && item.status !== "cancelled");
+  const blocker = order.items.some(item => item.bar && !item.barPolicy && item.status !== "cancelled") ? "Bar test tab. Cancel test drinks before checkout." : checkoutBlocker({ draftCount: draftCount(user.id, order.id), queuedCount: pendingOrderActions(queuedRequests(user.id), order.id), heldCount: summary.heldCount });
   const open = order.status === "open", dineIn = order.type === "dine_in";
   const canBill = userCan(user, "bills.create");
   // Only an open order still being taken can need finishing first. Billing's own requests are not counted, so issuing a
@@ -166,7 +167,7 @@ export function TableOrderPanel({ user, orderId, disabled, onEditItems, onSelect
     </div>
     <div className="table-click-actions" aria-label="Table order actions">
       <button type="button" className="table-order-edit" disabled={locked} onClick={() => onEditItems(order.id)}>Edit items</button>
-      <button type="button" disabled={locked || !userCan(user, "kots.read")} onClick={() => openAction("kot")}><Icon name="kitchen" /><span>KOT</span></button>
+      <button type="button" disabled={locked || !userCan(user, "kots.read")} onClick={() => openAction("kot")}><Icon name="kitchen" /><span>{barTab ? "Tickets" : "KOT"}</span></button>
       <button type="button" disabled={locked || !userCan(user, "bills.read")} onClick={() => openAction("digital")}><Icon name="bills" /><span>Send<br />digital bill</span></button>
       <button type="button" disabled={locked || !open || !dineIn || !userCan(user, "orders.update")} onClick={() => openAction("items")}><Icon name="transfer" /><span>Transfer<br />items</span></button>
       <button type="button" disabled={locked} onClick={() => openAction("more")}><Icon name="more" /><span>More</span></button>
@@ -200,17 +201,23 @@ export function TableOrderPanel({ user, orderId, disabled, onEditItems, onSelect
         <div className="table-more-actions">{dineIn && open && <><button disabled={locked} onClick={() => { setActionDialog(null); setTransferError(""); setTransferDialog("move"); }}>Move table</button><button disabled={locked} onClick={() => { setActionDialog(null); setTransferError(""); setTransferDialog("merge"); }}>Merge bills</button></>}</div>
       </>}
     </WorkspaceDialog>
-    <WorkspaceDialog open={actionDialog === "kot"} title="Kitchen order tickets" busy={locked} onClose={() => setActionDialog(null)} className="table-summary-dialog">
+    <WorkspaceDialog open={actionDialog === "kot"} title={barTab ? "Kitchen and bar tickets" : "Kitchen order tickets"} busy={locked} onClose={() => setActionDialog(null)} className="table-summary-dialog">
       {transferError && <p className="error-message" role="alert">{transferError}</p>}
-      {order.kots.length ? <ul>{order.kots.map((kot) => <li key={kot.id}>KOT #{kot.kotNo} · {kot.doneAt ? "Ready" : kot.acceptedAt ? "Preparing" : "Sent"}</li>)}</ul> : <p>No kitchen tickets yet.</p>}
+      {order.kots.length ? <ul>{order.kots.map((kot) => <li key={kot.id}>{kot.bot ? "BOT" : "KOT"} #{kot.kotNo}{kot.bot && !kot.liveBar && " · TEST"} · {kot.doneAt ? "Ready" : kot.acceptedAt ? "Preparing" : "Sent"}
+        {kot.bot && userCan(user, "kots.create") && <button disabled={locked} onClick={() => {
+          void transfer("bar-copy:" + kot.id, async clientRef => {
+            await apiFetch("/api/kots/" + kot.id + "/bar-copy", { method: "POST", body: JSON.stringify({ clientRef }) });
+            setMessage("BOT #" + kot.kotNo + " copy queued"); setActionDialog(null);
+          });
+        }}>Reprint BOT #{kot.kotNo}</button>}</li>)}</ul> : <p>No kitchen tickets yet.</p>}
       {summary.heldCount > 0 && <p>{summary.heldCount} held dishes will stay on hold. Open Edit items to release or fire them.</p>}
       {open && kitchenItems.length > 0 && <button className="primary" disabled={locked || localPending || !userCan(user, "kots.create")} onClick={() => {
         const itemIds = kitchenItems.map((item) => item.id).sort();
         void transfer(`kot:${order.id}:${itemIds.join(",")}`, async (clientRef) => {
           const result = await apiFetch<{ order: Order; kots: unknown[]; printErrors?: string[] }>(`/api/orders/${order.id}/send`, { method: "POST", body: JSON.stringify({ clientRef, itemIds }) });
-          setOrder(result.order); setMessage(`Sent to kitchen · ${result.kots.length} ticket(s)${printNote(result.printErrors ?? [])}`); setActionDialog(null);
+          setOrder(result.order); setMessage(`Sent · ${result.kots.length} ticket(s)${printNote(result.printErrors ?? [])}`); setActionDialog(null);
         });
-      }}>Send pending items to kitchen</button>}
+      }}>{barTab ? "Send pending tickets" : "Send pending items to kitchen"}</button>}
       {localPending && <p>Finish the cart and saved actions in Edit items first.</p>}
     </WorkspaceDialog>
     {actionDialog === "items" && <TransferItemsDialog order={order} busy={locked} error={transferError} onClose={() => setActionDialog(null)} onConfirm={transferItems} />}

@@ -8,7 +8,7 @@ export interface CreditNoteView extends BillCreditNote { taxes: TaxLine[] }
 const cnLabel = (note: CreditNoteView) => note.creditNoteRef;
 /** A void of an unpaid bill refunds nothing: the bill is simply cancelled. */
 const isUnpaidVoid = (note: CreditNoteView) => note.kind === "void" && note.refunds.length === 0;
-const roundingOf = (note: CreditNoteView) => note.totalPaise - note.taxablePaise - note.cgstPaise - note.sgstPaise;
+const roundingOf = (note: CreditNoteView) => note.totalPaise - note.taxablePaise - note.cgstPaise - note.sgstPaise - (note.alcoholTaxPaise ?? 0);
 
 export function creditNoteSlip(note: CreditNoteView, bill: Bill, paperWidth: 58 | 80, profile: PrintProfileInput = DEFAULT_PROFILE): Uint8Array {
   const pos = new EscPos().init();
@@ -46,6 +46,10 @@ export function creditNoteSlip(note: CreditNoteView, bill: Bill, paperWidth: 58 
     pair(`Taxable @ ${t.gstRate}%`, money(t.taxablePaise));
     pair(`CGST ${t.gstRate / 2}%`, money(t.cgstPaise));
     pair(`SGST ${t.gstRate / 2}%`, money(t.sgstPaise));
+  }
+  if (note.alcoholTaxPaise !== undefined) {
+    pair("Alcohol base", money(note.alcoholBasePaise ?? 0));
+    pair("Alcohol tax", money(note.alcoholTaxPaise));
   }
   if (roundingOf(note)) pair("Round off", money(roundingOf(note)));
   pos.hr(width).bold(true);
@@ -97,6 +101,7 @@ export function creditNoteHtml(note: CreditNoteView, bill: Bill): string {
     ${note.taxes.map((t) => `<tr><td>${t.gstRate}%</td><td>${money(t.taxablePaise)}</td><td>${money(t.cgstPaise)}<br><small>${t.gstRate / 2}%</small></td><td>${money(t.sgstPaise)}<br><small>${t.gstRate / 2}%</small></td></tr>`).join("")}
     </tbody></table>
   </section>`}<section aria-label="Credit note totals"><table class="totals"><tbody>
+    ${note.alcoholTaxPaise !== undefined ? `<tr><td>Alcohol tax</td><td class="amount">₹${money(note.alcoholTaxPaise)}</td></tr>` : ""}
     ${supply ? `<tr><td>Item value</td><td class="amount">₹${money(note.taxablePaise)}</td></tr>` : `<tr><td>Taxable value</td><td class="amount">₹${money(note.taxablePaise)}</td></tr>
     <tr><td>CGST</td><td class="amount">₹${money(note.cgstPaise)}</td></tr>
     <tr><td>SGST</td><td class="amount">₹${money(note.sgstPaise)}</td></tr>`}

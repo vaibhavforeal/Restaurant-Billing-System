@@ -3,7 +3,10 @@ import { DEFAULT_PROFILE, finishSlip } from "./profile.js";
 import type { PrintProfileInput } from "@masalapos/domain/printer-schemas";
 
 export interface KotSlipCtx {
+  reprint?: boolean;
   kotNo: number;
+  bot?: boolean;
+  liveBar?: boolean;
   stationName: string;
   orderType: "dine_in" | "parcel" | "zomato";
   /** The restaurant's own takeaway/delivery type, shown instead of "Parcel". */
@@ -22,6 +25,8 @@ export interface KotSlipCtx {
 
 export interface CancelSlipCtx {
   kotNo: number;
+  bot?: boolean;
+  liveBar?: boolean;
   stationName: string;
   orderType: "dine_in" | "parcel" | "zomato";
   orderTypeName?: string | null;
@@ -63,11 +68,12 @@ export function kotSlip(ctx: KotSlipCtx, paperWidth: 58 | 80, profile: PrintProf
     .align("center")
     .bold(true)
     .size(2, 2)
-    .line(ctx.token !== undefined ? `TOKEN ${ctx.token}` : `KOT #${ctx.kotNo}`)
+    .line(ctx.bot ? `BOT #${ctx.kotNo}${ctx.liveBar ? "" : " TEST"}` : ctx.token !== undefined ? `TOKEN ${ctx.token}` : `KOT #${ctx.kotNo}`)
     .size(1, 1)
     .line(contextLine(ctx.orderType, ctx.tableName, ctx.splitLabel, ctx.zomatoOrderId, ctx.orderTypeName ?? null))
-    .line(formatTime(ctx.atMs))
-    .bold(false)
+    .line(formatTime(ctx.atMs));
+  if (ctx.reprint) pos.line("REPRINT - DO NOT PREPARE");
+  pos.bold(false)
     .hr(width)
     .align("left");
 
@@ -123,7 +129,7 @@ export function cancelSlip(ctx: CancelSlipCtx, paperWidth: 58 | 80, profile: Pri
     .size(2, 2)
     .line("CANCELLED")
     .size(1, 1)
-    .line(`KOT #${ctx.kotNo}`)
+    .line(`${ctx.bot ? "BOT" : "KOT"} #${ctx.kotNo}${ctx.bot && !ctx.liveBar ? " TEST" : ""}`)
     .line(contextLine(ctx.orderType, ctx.tableName, ctx.splitLabel, ctx.zomatoOrderId, ctx.orderTypeName ?? null))
     .line(formatTime(ctx.atMs))
     .hr(width)
@@ -137,6 +143,8 @@ export function cancelSlip(ctx: CancelSlipCtx, paperWidth: 58 | 80, profile: Pri
 
 export interface EditSlipCtx {
   kotNo: number;
+  bot?: boolean;
+  liveBar?: boolean;
   /** The slip's context line, from `contextLine`. */
   context: string;
   name: string;
@@ -160,7 +168,7 @@ export function editSlip(ctx: EditSlipCtx, paperWidth: 58 | 80, profile: PrintPr
     .size(2, 2)
     .line("CHANGED")
     .size(1, 1)
-    .line(`KOT #${ctx.kotNo}`)
+    .line(`${ctx.bot ? "BOT" : "KOT"} #${ctx.kotNo}${ctx.bot && !ctx.liveBar ? " TEST" : ""}`)
     .line(ctx.context)
     .line(formatTime(ctx.atMs))
     .hr(width)

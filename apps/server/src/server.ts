@@ -150,7 +150,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     ...(opts.licensing?.fetch ? { fetch: opts.licensing.fetch } : {}),
     ...opts.support,
   });
-  registerCatalog(app);
+  registerCatalog(app, opts.licensing);
   registerUsers(app);
   registerSettings(app);
   registerStaffActivity(app);

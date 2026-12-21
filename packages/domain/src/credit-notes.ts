@@ -5,7 +5,7 @@ import type { ChargeKind } from "./billing.js";
 export type PayMode = "cash" | "upi" | "card";
 const PAY_MODES: readonly PayMode[] = ["cash", "upi", "card"];
 
-export type Money = { localTaxPaise?: number; taxablePaise: number; cgstPaise: number; sgstPaise: number; roundingPaise: number; totalPaise: number };
+export type Money = { alcoholTaxPaise?: number; localTaxPaise?: number; taxablePaise: number; cgstPaise: number; sgstPaise: number; roundingPaise: number; totalPaise: number };
 /** A stored bill line (the whole line as billed, with any discount already allocated); `packagingPaise` is its per-item packaging. */
 export interface BillLine extends Money { orderItemId: string; qty: number; name: string; categoryId: string | null; categoryName: string; gstRate: number; packagingPaise: number }
 /** What earlier credit notes already took off one order item. */
@@ -42,12 +42,21 @@ function sumMoney(parts: readonly Money[]): Money {
   for (const p of parts) {
     for (const f of FIELDS) out[f] += p[f];
     if (p.localTaxPaise !== undefined) out.localTaxPaise = (out.localTaxPaise ?? 0) + p.localTaxPaise;
+    if (p.alcoholTaxPaise !== undefined) out.alcoholTaxPaise = (out.alcoholTaxPaise ?? 0) + p.alcoholTaxPaise;
     out.totalPaise += p.totalPaise;
   }
   return out;
 }
 
 function creditOne(line: BillLine, already: Credited | undefined, q: number): BillLine {
+  if (line.alcoholTaxPaise !== undefined) {
+    // Cumulative shares prevent repeated one-unit refunds from exhausting the last unit's tax.
+    const through = (already?.qty ?? 0) + q;
+    const totalPaise = proportion(line.totalPaise, through, line.qty) - (already?.totalPaise ?? 0);
+    const alcoholTaxPaise = proportion(line.alcoholTaxPaise, through, line.qty) - (already?.alcoholTaxPaise ?? 0);
+    const taxablePaise = proportion(line.taxablePaise, through, line.qty) - (already?.taxablePaise ?? 0);
+    return { ...line, qty: q, taxablePaise, alcoholTaxPaise, totalPaise, roundingPaise: totalPaise - taxablePaise - alcoholTaxPaise };
+  }
   const lastUnits = (already?.qty ?? 0) + q === line.qty;
   const credit: Record<Field, number> = { taxablePaise: 0, cgstPaise: 0, sgstPaise: 0, roundingPaise: 0 };
   for (const f of FIELDS) credit[f] = lastUnits ? line[f] - (already?.[f] ?? 0) : proportion(line[f], q, line.qty);
@@ -120,7 +129,7 @@ export function packagingCredit(
 
 function draftOf(lines: BillLine[], charges: BillChargeCredit[]): CreditDraft {
   if (lines.length === 0 && charges.length === 0) throw new Error("Nothing left to refund on this bill");
-  return { lines, charges, taxes: groupTaxes([...lines.filter(line => line.localTaxPaise === undefined), ...charges]), totals: sumMoney([...lines, ...charges]) };
+  return { lines, charges, taxes: groupTaxes([...lines.filter(line => line.localTaxPaise === undefined && line.alcoholTaxPaise === undefined), ...charges]), totals: sumMoney([...lines, ...charges]) };
 }
 
 /**

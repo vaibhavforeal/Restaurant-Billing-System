@@ -1,0 +1,19 @@
+.bar-setup { max-width: 960px; margin-inline: auto; overflow-wrap: anywhere; }
+.bar-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-block: 12px; }
+.bar-line > :first-child { margin-inline-end: auto; }
+.bar-line :is(h2,h3), .bar-setup p { margin-block: 4px; }
+.bar-setup details { border-block: 1px solid var(--line); padding-block: 12px; }
+.bar-setup summary { cursor: pointer; font-weight: 600; }
+.bar-setup label.bar-confirm { display: flex; align-items: center; margin-block: 14px; gap: 8px; }
+.bar-setup label.bar-confirm input { width: auto; }
+.bar-setup article { padding-block: 12px; border-top: 1px solid var(--line); }
+.bar-setup article div { font-size: 14px; line-height: 1.6; }
+.bar-setup label, .bar-form label { display: grid; gap: 5px; min-width: 0; }
+.bar-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.bar-fields, .bar-portion { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.bar-form :is(input,select) { width: 100%; min-width: 0; }
+.bar-portion { grid-template-columns: 2fr 1fr 1fr auto; align-items: end; margin-block: 12px; }
+@media (max-width: 600px) {
+  .bar-fields { grid-template-columns: 1fr; }
+  .bar-portion { grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--line); padding-top: 10px; }
+}

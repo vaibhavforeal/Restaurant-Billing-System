@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { FastifyInstance } from "fastify";
 import { StockCreate, StockUpdate, StockAdjust, StockLinkUpdate, RecipeUpdate, stockMilli, stockJson, appendStockMove, uuidv7,
   type StockRow, type StockLink, type StockMove, type StockCostChange } from "@masalapos/domain";
+import { hasOpenPours } from "./bar-stock.js";
 import { priorRequest } from "./client-ref.js";
 import { httpError } from "./http-error.js";
 import { assertModuleActive, moduleActive, requireModule } from "./modules.js";
@@ -62,6 +63,13 @@ export function registerStock(app: FastifyInstance) {
     const body = StockUpdate.parse(req.body);
     db.transaction(() => {
       const row = item(id); versionCheck(row.version, body.expectedVersion);
+      if (body.isActive === false && db.prepare(`SELECT 1 FROM bar_menu_servings s, json_each(s.recipe_json) j
+        WHERE json_extract(j.value,'$.stockItemId') = ? UNION ALL
+        SELECT 1 FROM bar_live_ingredients i JOIN orders o ON o.id = i.order_id
+        WHERE i.stock_item_id = ? AND i.status != 'cancelled' AND o.status = 'open' LIMIT 1`).get(id, id))
+        throw httpError(409, "Remove bar recipe links and close open bar tabs before archiving this stock item.");
+      if (body.isActive === false && db.prepare("SELECT 1 FROM bar_drinks WHERE stock_item_id = ?").get(id))
+        throw httpError(409, "Remove bar menu links before archiving this stock item");
       if (body.isActive === false && db.prepare("SELECT id FROM product_stock_links WHERE stock_item_id = ? LIMIT 1").get(id)) throw httpError(409, "Remove product links before archiving this stock item");
       db.prepare("UPDATE stock_items SET name = ?, low_stock_threshold = ?, is_active = ?, version = version + 1 WHERE id = ?")
         .run(body.name ?? row.name, body.lowStockThreshold === undefined ? row.low_stock_threshold : body.lowStockThreshold,
@@ -83,6 +91,7 @@ export function registerStock(app: FastifyInstance) {
       if (old) return { moveId: old.id, created: false };
       const row = item(id); versionCheck(row.version, body.expectedVersion);
       if (!row.is_active) throw httpError(409, "Reactivate this stock item before adjusting it");
+      if (body.reason === "adjustment" && hasOpenPours(db, id)) throw httpError(409, "Bill or cancel open pours before recording a physical count.");
       const amount = stockMilli(body.quantity);
       const deltaMilli = body.reason === "purchase" ? amount : body.reason === "wastage" ? -amount : amount - stockMilli(row.qty);
       if (!deltaMilli) throw httpError(400, "Count already matches the stock balance");
@@ -120,7 +129,7 @@ export function registerStock(app: FastifyInstance) {
   });
   app.get("/api/products/:id/stock-links", { preHandler: read }, async (req) => {
     const { id } = req.params as { id: string };
-    const product = db.prepare("SELECT stock_version FROM products WHERE id = ?").get(id) as { stock_version: number } | undefined;
+    const product = db.prepare("SELECT stock_version FROM products WHERE id = ? AND category_id != 'bar:internal'").get(id) as { stock_version: number } | undefined;
     if (!product) throw httpError(404, "Product not found");
     return { links: links(id), version: product.stock_version };
   });
@@ -128,7 +137,7 @@ export function registerStock(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const body = StockLinkUpdate.parse(req.body);
     const changedIds = db.transaction(() => {
-      const product = db.prepare("SELECT stock_version FROM products WHERE id = ?").get(id) as { stock_version: number } | undefined;
+      const product = db.prepare("SELECT stock_version FROM products WHERE id = ? AND category_id != 'bar:internal'").get(id) as { stock_version: number } | undefined;
       if (!product) throw httpError(404, "Product not found");
       const previous = links(id);
       if (previous.length > 1) throw httpError(409, "This product has multiple stock links. Use the recipe editor to change them.");
@@ -142,14 +151,14 @@ export function registerStock(app: FastifyInstance) {
       return [...previous.map((l) => l.stockItemId), ...(body.stockItemId ? [body.stockItemId] : [])];
     })();
     publishStock(app, changedIds);
-    return { links: links(id), version: (db.prepare("SELECT stock_version FROM products WHERE id = ?").get(id) as { stock_version: number }).stock_version };
+    return { links: links(id), version: (db.prepare("SELECT stock_version FROM products WHERE id = ? AND category_id != 'bar:internal'").get(id) as { stock_version: number }).stock_version };
   });
 
   app.put("/api/products/:id/recipe", { preHandler: [manage, requireModule(app, "recipes")] }, async (req) => {
     const { id } = req.params as { id: string };
     const body = RecipeUpdate.parse(req.body);
     const changedIds = db.transaction(() => {
-      const product = db.prepare("SELECT stock_version FROM products WHERE id = ?").get(id) as { stock_version: number } | undefined;
+      const product = db.prepare("SELECT stock_version FROM products WHERE id = ? AND category_id != 'bar:internal'").get(id) as { stock_version: number } | undefined;
       if (!product) throw httpError(404, "Product not found");
       const previous = links(id);
       // Identical retries (including after an ambiguous response) never change
@@ -174,6 +183,6 @@ export function registerStock(app: FastifyInstance) {
       publishStock(app, changedIds);
       app.broadcast("recipe.changed", { productId: id });
     }
-    return { links: links(id), version: (db.prepare("SELECT stock_version FROM products WHERE id = ?").get(id) as { stock_version: number }).stock_version };
+    return { links: links(id), version: (db.prepare("SELECT stock_version FROM products WHERE id = ? AND category_id != 'bar:internal'").get(id) as { stock_version: number }).stock_version };
   });
 }

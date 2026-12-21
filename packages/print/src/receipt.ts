@@ -58,6 +58,7 @@ const compositionNote = "Composition taxable person, not eligible to collect tax
  * bill: the platform collects and pays the GST.
  */
 function billHeading(r: Bill["receipt"]): { thermal: string; html: string; declaration: string | null } {
+  if (r.alcohol && r.items.every(i => i.alcohol)) return { thermal: "BAR BILL", html: "Bar bill", declaration: null };
   if (r.gstPaidBy === "zomato") return { thermal: "RESTAURANT BILL", html: "Restaurant bill", declaration: null };
   if (billChargesGst(r)) return { thermal: "TAX INVOICE", html: "Tax invoice", declaration: null };
   if (r.gstin.trim()) return { thermal: "BILL OF SUPPLY", html: "Bill of supply", declaration: compositionNote };
@@ -106,7 +107,7 @@ export function receiptSlip(bill: Bill, paperWidth: 58 | 80, profile: PrintProfi
   const zomatoGst = r.gstPaidBy === "zomato";
   const heading = billHeading(r);
   const show = billShowOf(r);
-  const itemGst = show.itemGst && billChargesGst(r);
+  const itemGst = show.itemGst && billChargesGst(r) && (!r.alcohol || bill.taxes.length > 0);
   const rule = () => pos.line((style === "classic" ? "." : style === "heritage" ? "=" : "-").repeat(width));
   // Fixed numeric columns keep regular rows compact. Oversize values fall back
   // to label/value lines so a large quantity or amount is never truncated.
@@ -150,7 +151,7 @@ export function receiptSlip(bill: Bill, paperWidth: 58 | 80, profile: PrintProfi
   pos.bold(false); rule();
   r.items.forEach((item) => {
     // An add-on is printed under the dish it was picked for.
-    const name = item.addon ? `+ ${item.name}` : item.name;
+    const name = item.alcohol ? `[Bar] ${item.name}${r.alcohol?.bands && item.alcoholRateBp != null ? " (" + item.alcoholRateBp / 100 + "%)" : ""}` : item.addon ? `+ ${item.name}` : item.name;
     const values = paperWidth === 80 ? [String(item.qty), money(item.pricePaise), money(item.pricePaise * item.qty)] :
       [String(item.qty), money(item.pricePaise * item.qty)];
     if (values.some((value, i) => value.length > numericWidths[i]!)) {
@@ -160,10 +161,14 @@ export function receiptSlip(bill: Bill, paperWidth: 58 | 80, profile: PrintProfi
       row(name, values);
       if (paperWidth === 58) line(`  @ ${money(item.pricePaise)} each`);
     }
-    if (itemGst) line(`  GST ${item.gstRate}%`);
+    if (itemGst && !item.alcohol && !r.barTaxes?.some(t => t.lineId === item.orderItemId)) line(`  GST ${item.gstRate}%`);
     for (const held of item.contents ?? []) line(`  - ${held}`);
   });
   rule();
+  if (r.alcohol) {
+    pair(r.barTaxes?.length ? "Other items" : "Restaurant items", money(bill.subtotalPaise - r.alcohol.subtotalPaise));
+    pair("Alcohol", money(r.alcohol.subtotalPaise));
+  }
   pair(`Subtotal (${quantity(bill)} qty)`, money(bill.subtotalPaise));
   for (const offer of appliedOffers(bill)) pair(`Offer: ${offer.name}`, `-${money(offer.discountPaise)}`);
   if (otherDiscountPaise(bill) > 0) pair("Discount", `-${money(otherDiscountPaise(bill))}`);
@@ -174,6 +179,11 @@ export function receiptSlip(bill: Bill, paperWidth: 58 | 80, profile: PrintProfi
     pair(`SGST ${t.gstRate / 2}% on ${money(t.taxablePaise)}`, money(t.sgstPaise));
   }
   for (const tax of bill.receipt.barTaxes ?? []) pair(clean(tax.name) + " " + tax.rateBp / 100 + "%", money(tax.amountPaise));
+  if (r.alcohol) {
+    pair("Alcohol base", money(r.alcohol.taxablePaise));
+    for (const band of r.alcohol.bands ?? [r.alcohol])
+      pair(`Alcohol tax ${band.rateBp! / 100}% ${r.alcohol.mode === "included" ? "incl." : "added"}`, money(band.taxPaise));
+  }
   if (bill.roundingPaise) pair("Round off", money(bill.roundingPaise));
   rule().bold(true).size(1, 2);
   pair("TOTAL Rs.", money(bill.totalPaise));
@@ -231,7 +241,7 @@ export function receiptHtml(bill: Bill): string {
   const zomatoGst = r.gstPaidBy === "zomato";
   const heading = billHeading(r);
   const show = billShowOf(r);
-  const itemGst = show.itemGst && billChargesGst(r);
+  const itemGst = show.itemGst && billChargesGst(r) && (!r.alcohol || bill.taxes.length > 0);
   const taxes = includedGst(bill);
   const payment = billUpiPayment(bill);
   const offerRows = appliedOffers(bill).map((offer) => `<tr><td>Offer: ${e(offer.name)}</td><td class="amount">-₹${money(offer.discountPaise)}</td></tr>`).join("\n    ");
@@ -255,10 +265,14 @@ export function receiptHtml(bill: Bill): string {
   ${r.buyer ? `<section class="buyer" aria-label="Billed to">${buyerLines(r).map((text) => `<p class="discount-note">${e(text)}</p>`).join("")}</section>` : ""}
   <p class="currency-note">All amounts in INR (₹)</p>
   <table class="items${itemGst ? " items--gst" : ""}" aria-label="Bill items"><thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Rate</th>${itemGst ? `<th scope="col">GST</th>` : ""}<th scope="col">Amount</th></tr></thead><tbody>
-    ${r.items.map((i) => `<tr${i.addon ? ' class="addon-line"' : ""}><td>${i.addon ? "+ " : ""}${e(i.name)}${i.contents?.length ? `<small class="combo-contents">${i.contents.map(e).join(", ")}</small>` : ""}</td><td>${i.qty}</td><td class="amount">${money(i.pricePaise)}</td>${itemGst ? `<td>${i.gstRate}%</td>` : ""}<td class="amount">${money(i.pricePaise * i.qty)}</td></tr>`).join("")}
+    ${r.items.map((i) => `<tr${i.addon ? ' class="addon-line"' : ""}><td>${i.alcohol ? "[Bar] " : i.addon ? "+ " : ""}${e(i.name)}${r.alcohol?.bands && i.alcoholRateBp != null ? " (" + i.alcoholRateBp / 100 + "%)" : ""}${i.contents?.length ? `<small class="combo-contents">${i.contents.map(e).join(", ")}</small>` : ""}</td><td>${i.qty}</td><td class="amount">${money(i.pricePaise)}</td>${itemGst ? `<td>${i.alcohol || r.barTaxes?.some(t => t.lineId === i.orderItemId) ? "—" : i.gstRate + "%"}</td>` : ""}<td class="amount">${money(i.pricePaise * i.qty)}</td></tr>`).join("")}
   </tbody></table>
   <section class="summary" aria-label="Bill totals"><table class="totals"><tbody>
+    ${r.alcohol ? `<tr><td>${r.barTaxes?.length ? "Other items" : "Restaurant items"}</td><td class="amount">₹${money(bill.subtotalPaise - r.alcohol.subtotalPaise)}</td></tr>
+    <tr><td>Alcohol</td><td class="amount">₹${money(r.alcohol.subtotalPaise)}</td></tr>` : ""}
     <tr class="subtotal"><td>Subtotal <span class="quantity">${quantity(bill)} qty</span></td><td class="amount">₹${money(bill.subtotalPaise)}</td></tr>
+    ${r.alcohol ? `<tr><td>Alcohol base</td><td class="amount">₹${money(r.alcohol.taxablePaise)}</td></tr>
+    ${(r.alcohol.bands ?? [r.alcohol]).map(band => `<tr><td>Alcohol tax ${band.rateBp! / 100}% (${r.alcohol!.mode === "included" ? "included" : "added"})</td><td class="amount">₹${money(band.taxPaise)}</td></tr>`).join("")}` : ""}
     ${offerRows}${otherDiscountPaise(bill) > 0 ? `<tr><td>Discount</td><td class="amount">-₹${money(otherDiscountPaise(bill))}</td></tr>` : ""}
     ${(bill.charges ?? []).map((c) => `<tr><td>${e(chargeLabel(c))}</td><td class="amount">₹${money(c.amountPaise)}</td></tr>`).join("")}
     ${zomatoGst ? `<tr><td colspan="2" class="tax-note">GST paid by Zomato (section 9(5))</td></tr>` : ""}

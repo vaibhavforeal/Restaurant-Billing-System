@@ -31,6 +31,8 @@ export interface OrderRow {
 }
 
 export interface OrderItemRow {
+  bar_station_id?: string | null;
+  bar_snapshot?: string | null;
   id: string;
   order_id: string;
   client_ref: string | null;
@@ -54,6 +56,8 @@ export interface OrderItemRow {
 }
 
 export interface KotRow {
+  is_bot?: number;
+  live_bar?: number;
   id: string;
   kot_no: number;
   station_id: string;
@@ -64,9 +68,11 @@ export interface KotRow {
 }
 
 function orderItemJson(r: OrderItemRow) {
+  const bar = r.bar_snapshot ? JSON.parse(r.bar_snapshot) as import("./bar-orders.js").BarSnapshot : null;
   return {
     id: r.id,
     clientRef: r.client_ref,
+    ...(r.bar_station_id ? { bar: true, ...(bar?.policy ? { barPolicy: { rateBp: bar.alcoholRateBp ?? bar.policy.rateBp, separateInvoices: bar.policy.separateInvoices, mode: bar.policy.mode, combinedBillConfirmed: bar.policy.combinedBillConfirmed }, alcohol: bar.taxProfile === "alcohol" } : {}) } : {}),
     productId: r.product_id,
     variantId: r.variant_id,
     name: r.name_snapshot,
@@ -86,6 +92,7 @@ function orderItemJson(r: OrderItemRow) {
 export function kotJson(r: KotRow) {
   return {
     id: r.id,
+    ...(r.is_bot ? { bot: true, liveBar: !!r.live_bar } : {}),
     kotNo: r.kot_no,
     stationId: r.station_id,
     orderId: r.order_id,

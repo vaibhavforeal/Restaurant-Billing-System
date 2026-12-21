@@ -63,7 +63,11 @@ export function setModuleEnabled(app: FastifyInstance, id: ModuleId, enabled: bo
       .run(id, enabled ? 1 : 0, Date.now(), actorId);
     return true;
   })();
-  if (changed) { app.broadcast("modules.changed", {}); app.broadcast("integrations.changed", {}); }
+  if (changed) {
+    app.broadcast("modules.changed", {});
+    app.broadcast("integrations.changed", {});
+    if (id === "barBilling" || id === "inventory") app.broadcast("catalog.changed", {});
+  }
   return changed;
 }
 

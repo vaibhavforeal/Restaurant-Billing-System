@@ -220,3 +220,47 @@ export interface VisitorChat {
   outletName: string; customerName: string;
   chat: { id: string; number: number; status: ChatStatus; visitorName: string | null; agentName: string | null; messages: VisitorMessage[] } | null;
 }
+
+export interface RegulationRecord {
+  id: string;
+  bulletin: import("@masalapos/domain/bar-regulations").BarBulletin;
+  sourceUrl: string;
+  status: "pending" | "published" | "rejected";
+  authorId: string;
+  author: string;
+  createdAt: number;
+  reviewer: string | null;
+  decidedAt: number | null;
+  reason: string | null;
+  fingerprint: string | null;
+}
+export interface RegulationPage {
+  stateCode: string;
+  today: string;
+  signingFingerprint: string | null;
+  pendingStates: string[];
+  monitorStates: string[];
+  records: RegulationRecord[];
+  currentId: string | null;
+}
+
+export interface OutletReport {
+  id: string; name: string; district: string | null; licenceType: string | null;
+  version: number | null; reviewedVersion: number | null; policyUntil: string | null;
+  checkedAt: number | null; receivedAt: number | null; status: string | null;
+}
+export interface BarProposal {
+  reference: string; notice: string; evidence: string; dryDates: string[];
+  district: string | null; licenceType: string | null; validFrom: string | null; validThrough: string | null;
+}
+export interface BarSource {
+  indexUrl?: string | undefined;
+  id: string; label: string; url: string; ai: number; enabled: number; checkedAt: number | null; error: string | null;
+}
+export interface BarFinding {
+  indexOnly?: boolean;
+  id: string; label: string; url: string; detectedAt: number; excerpt: string; proposal: BarProposal | null; aiError: string | null;
+}
+export interface BarMonitor {
+  sources: BarSource[]; findings: BarFinding[]; outlets: OutletReport[]; aiEnabled: boolean;
+}

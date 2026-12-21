@@ -1,9 +1,11 @@
+import { BarSetup } from "./BarSetup";
 import { AddonGroupsManager } from "./AddonGroupsManager";
 import { OffersManager } from "./OffersManager";
 import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "../api";
 import { priceForTier } from "@masalapos/domain/pricing";
 import { paiseToRupees } from "../money";
+import { useModules } from "../modules";
 import { useIntegrations } from "../integrations";
 import type { AddonGroup, Category, Product, Station, StationInfo } from "../types";
 import { ProductEditor } from "./ProductEditor";
@@ -26,10 +28,12 @@ function CatalogWriteGuard({ busy }: { busy: boolean }) {
   return null;
 }
 
-export function Catalog({ initialOffers = false, onOffersClose }: { initialOffers?: boolean; onOffersClose?: () => void }) {
+export function Catalog({ initialOffers = false, onOffersClose, canManageBar = false }: { canManageBar?: boolean; initialOffers?: boolean; onOffersClose?: () => void }) {
   const { isEnabled } = useIntegrations();
+  const showBarSetup = useModules().isActive("barBilling") && canManageBar;
   const zomato = isEnabled("zomato");
   const [addonGroups, setAddonGroups] = useState<AddonGroup[]>([]);
+  const [managingBar, setManagingBar] = useState(false);
   const [managingAddons, setManagingAddons] = useState(false);
   const [managingOffers, setManagingOffers] = useState(initialOffers);
   const offersEnabled = isEnabled("offers");
@@ -117,6 +121,7 @@ export function Catalog({ initialOffers = false, onOffersClose }: { initialOffer
     if (name && name !== cat.name) patchCategory(cat.id, { name });
   }
 
+  if (managingBar && showBarSetup) return <BarSetup stations={stations} onClose={() => setManagingBar(false)} />;
   if (managingAddons) return <AddonGroupsManager groups={addonGroups} products={products} onChanged={reload} onClose={() => setManagingAddons(false)} />;
   if (managingOffers && offersEnabled) return <OffersManager categories={categories} products={products} onClose={onOffersClose ?? (() => setManagingOffers(false))} />;
 
@@ -179,6 +184,7 @@ export function Catalog({ initialOffers = false, onOffersClose }: { initialOffer
         <div className="catalog-products-heading">
           <h2>Products</h2>
           <div className="catalog-create-actions">
+            {showBarSetup && <button disabled={busy !== null} onClick={() => setManagingBar(true)}>Bar setup</button>}
             <button disabled={busy !== null} onClick={() => setManagingAddons(true)}>Add-on groups</button>
             {offersEnabled && <button disabled={busy !== null} onClick={() => setManagingOffers(true)}>Offers</button>}
             <button onClick={() => setEditing("new-combo")} disabled={!selectedCat || busy !== null}>
